@@ -52,8 +52,9 @@ class Settings(BaseSettings):
     # Local profile (password helper + own-name redaction); never committed
     profile_path: Path = Path("profile.local.toml")
 
-    # Parsing sandbox (D20): every file is parsed in Sandcovery. local_subprocess is a dev/test backend only.
-    parse_sandbox: Literal["sandcovery", "local_subprocess"] = "sandcovery"
+    # Parsing sandbox (D20/D22): remote = Sandcovery, local-subprocess = isolated local Python process
+    # (approved fallback), off = parse in-process (no isolation; dev only).
+    sandbox_mode: Literal["remote", "local-subprocess", "off"] = "remote"
     sandcovery_api_key: str = ""
     sandcovery_base_url: str = ""
 

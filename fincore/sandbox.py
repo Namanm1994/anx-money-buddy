@@ -4,11 +4,11 @@ Every file is decrypted locally first (passwords never leave the machine), then 
 decrypted bytes go to a sandbox that runs the parser registry and returns only rows.
 
 Backends:
-- `SandcoverySandbox` (default): isolated Sandcovery runtime. Needs SANDCOVERY_API_KEY and
-  SANDCOVERY_BASE_URL; the HTTP call is a scaffold until the API details are confirmed.
-- `LocalSubprocessSandbox` (dev/test only, PARSE_SANDBOX=local_subprocess): runs
+- SANDBOX_MODE=remote (default) -> `SandcoverySandbox`: isolated Sandcovery runtime. Needs
+  SANDCOVERY_API_KEY and SANDCOVERY_BASE_URL; the HTTP call is a scaffold until the API details are confirmed.
+- SANDBOX_MODE=local-subprocess -> `LocalSubprocessSandbox` (approved fallback, D22): runs
   fincore.sandbox_worker in a separate isolated Python process with a timeout.
-- `InProcessSandbox`: unit tests only; not selectable from config.
+- SANDBOX_MODE=off -> `InProcessSandbox`: no isolation, development only.
 """
 from __future__ import annotations
 
@@ -45,9 +45,13 @@ class ParseSandbox(ABC):
     def parse(self, payload: bytes, kind: str) -> dict:
         """Decrypted bytes in, statement dict out (validated later by serialize.statement_from_dict)."""
 
+    def leftover_files(self) -> list[str] | None:
+        """Files this backend left behind after parse() returned; None = backend keeps no files."""
+        return None
+
 
 class SandcoverySandbox(ParseSandbox):
-    name = "sandcovery"
+    name = "remote"
 
     def __init__(self, api_key: str, base_url: str):
         self.api_key, self.base_url = api_key, base_url.rstrip("/")
@@ -59,10 +63,14 @@ class SandcoverySandbox(ParseSandbox):
         # then per file: send `payload` + `kind`, run `python -m fincore.sandbox_worker <kind>`, read stdout JSON.
         raise SandboxUnavailable("Sandcovery API integration is pending its API details.")
 
+    def leftover_files(self) -> list[str] | None:
+        # TODO(Sandcovery): list the session's workspace and return any uploaded payloads still present.
+        raise SandboxUnavailable("Sandcovery API integration is pending its API details.")
+
 
 class LocalSubprocessSandbox(ParseSandbox):
-    """Dev/test backend. Separate process, isolated mode (-I), no inherited env secrets, timeout."""
-    name = "local_subprocess"
+    """Approved fallback (D22). Separate process, isolated mode (-I), no inherited env secrets, timeout."""
+    name = "local-subprocess"
 
     def __init__(self, timeout_s: float = 30.0):
         self.timeout_s = timeout_s
@@ -89,8 +97,8 @@ class LocalSubprocessSandbox(ParseSandbox):
 
 
 class InProcessSandbox(ParseSandbox):
-    """Unit tests only."""
-    name = "inprocess"
+    """SANDBOX_MODE=off: no isolation, development only."""
+    name = "off"
 
     def parse(self, payload: bytes, kind: str) -> dict:
         from fincore.sandbox_worker import parse_payload
@@ -98,6 +106,8 @@ class InProcessSandbox(ParseSandbox):
 
 
 def make_sandbox(settings: Settings) -> ParseSandbox:
-    if settings.parse_sandbox == "local_subprocess":
+    if settings.sandbox_mode == "local-subprocess":
         return LocalSubprocessSandbox()
+    if settings.sandbox_mode == "off":
+        return InProcessSandbox()
     return SandcoverySandbox(settings.sandcovery_api_key, settings.sandcovery_base_url)

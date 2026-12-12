@@ -19,7 +19,7 @@ def hosted(tmp_path):
 @pytest.fixture
 def local(tmp_path):
     s = Settings(_env_file=None, deploy_mode="local", data_dir=tmp_path, profile_path=tmp_path / "none.toml",
-                 parse_sandbox="local_subprocess")
+                 sandbox_mode="local-subprocess")
     with TestClient(create_app(s)) as c:
         yield c
 

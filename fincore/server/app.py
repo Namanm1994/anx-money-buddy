@@ -101,7 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "app_name": settings.app_name,
             "mode": settings.deploy_mode,
             "llm": {"provider": settings.llm_provider, "model": settings.llm_model or "fake-demo-brain"},
-            "features": {"gmail": settings.gmail_enabled, "uploads": True, "sandbox": settings.parse_sandbox},
+            "features": {"gmail": settings.gmail_enabled, "uploads": True, "sandbox": settings.sandbox_mode},
             "limits": {"chat_rounds": settings.chat_max_rounds, "chat_tool_calls": settings.chat_max_tool_calls,
                        "chat_llm_calls": settings.chat_max_llm_calls, "chat_seconds": settings.chat_max_seconds,
                        **limiter.usage()},

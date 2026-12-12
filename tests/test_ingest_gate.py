@@ -52,8 +52,8 @@ def test_local_subprocess_sandbox(store, settings):
     assert bad.error == "Unsupported statement format."
 
 
-def test_default_backend_is_sandcovery_and_fails_clearly_when_unconfigured(store, settings):
-    s = settings.model_copy(update={"parse_sandbox": "sandcovery"})
+def test_default_backend_is_remote_and_fails_clearly_when_unconfigured(store, settings):
+    s = settings.model_copy(update={"sandbox_mode": "remote"})
     sb = make_sandbox(s)
     assert isinstance(sb, SandcoverySandbox)
     res = ingest_pdf(store, "a.txt", generate()[0][1].encode(), Profile(), sb, s)
@@ -71,3 +71,10 @@ def test_sandbox_output_is_revalidated():
                 {**good, "rows": "lots"}):
         with pytest.raises(SandboxOutputError):
             statement_from_dict(bad, "f")
+
+
+def test_sandbox_mode_mapping(settings):
+    assert isinstance(make_sandbox(settings.model_copy(update={"sandbox_mode": "local-subprocess"})),
+                      LocalSubprocessSandbox)
+    assert isinstance(make_sandbox(settings.model_copy(update={"sandbox_mode": "off"})), InProcessSandbox)
+    assert isinstance(make_sandbox(settings.model_copy(update={"sandbox_mode": "remote"})), SandcoverySandbox)
