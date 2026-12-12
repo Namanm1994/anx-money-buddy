@@ -26,7 +26,10 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
 
     # LLM (P4/P5 parked: provider + model are one config line)
-    llm_provider: Literal["fake", "openai_compat"] = "fake"
+    llm_provider: Literal["fake", "openai_compat", "pool"] = "fake"
+    # D23: provider pool. JSON list of routes; each names the env var holding its key (keys never in this value).
+    llm_routes: str = ""
+    llm_switch_at: float = 0.8
     llm_base_url: str = "https://openrouter.ai/api/v1"
     llm_api_key: str = ""
     llm_model: str = ""
@@ -60,9 +63,16 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = 15
 
+    # Remote MCP over HTTP (R-A3 parked): on locally (127.0.0.1 only), off on hosted unless set explicitly.
+    mcp_http: bool | None = None
+
     @property
     def is_hosted(self) -> bool:
         return self.deploy_mode == "hosted"
+
+    @property
+    def mcp_http_enabled(self) -> bool:
+        return (not self.is_hosted) if self.mcp_http is None else self.mcp_http
 
     @property
     def gmail_enabled(self) -> bool:

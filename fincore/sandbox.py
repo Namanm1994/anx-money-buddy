@@ -69,11 +69,13 @@ class SandcoverySandbox(ParseSandbox):
 
 
 class LocalSubprocessSandbox(ParseSandbox):
-    """Approved fallback (D22). Separate process, isolated mode (-I), no inherited env secrets, timeout."""
+    """Approved fallback (D22). Separate process, isolated mode (-I), no inherited env secrets, timeout,
+    sockets disabled inside the worker, address-space cap on POSIX."""
     name = "local-subprocess"
 
-    def __init__(self, timeout_s: float = 30.0):
+    def __init__(self, timeout_s: float = 30.0, max_memory_mb: int = 1024):
         self.timeout_s = timeout_s
+        self.max_memory_mb = max_memory_mb
 
     def parse(self, payload: bytes, kind: str) -> dict:
         import os
@@ -83,7 +85,7 @@ class LocalSubprocessSandbox(ParseSandbox):
                "PYTHONIOENCODING": "utf-8"}
         code = f"import sys; sys.path.insert(0, {root!r}); from fincore.sandbox_worker import main; main()"
         try:
-            proc = subprocess.run([sys.executable, "-I", "-c", code, kind], input=payload, capture_output=True,
+            proc = subprocess.run([sys.executable, "-I", "-c", code, kind, str(self.max_memory_mb)], input=payload, capture_output=True,
                                   timeout=self.timeout_s, env=env, cwd=root)
         except subprocess.TimeoutExpired as exc:
             raise SandboxParseFailed("timeout") from exc

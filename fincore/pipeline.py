@@ -69,6 +69,9 @@ def ingest_statement(store: Store, stmt: Statement, profile: Profile) -> IngestR
         base.status = "duplicate"
         base.warnings.append("Same account, period and closing balance as a file already loaded.")
         return base
+    for i, t in enumerate(stmt.transactions):
+        if not t.id:  # parsers assign ids; never let empty ids collapse rows
+            t.assign_id(i)
     reconcile(stmt)
     categorize_all(stmt.transactions)  # on RAW descriptions (F8)
     redactor = redactor_for(store, profile)

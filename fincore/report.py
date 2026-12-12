@@ -149,11 +149,14 @@ def generate_savings_report(store: Store, client: LLMClient, own_names: list[str
         return ReportResult("Load statements or the sample data first.", "empty")
     facts, data = collect(store)
     ops_rendered = _render_ops(data["opportunities"], facts)
-    model = getattr(client, "model", "unknown")
+    try:
+        model = getattr(client, "model", "unknown")
+    except LLMError:
+        model = "unavailable"
     cache_key = f"report:{facts.digest()}:{model}:{PROMPT_VERSION}"
     if use_cache and (hit := store.cache_get(cache_key)):
         cached = json.loads(hit)
-        return ReportResult(cached["report"], cached["status"], cached.get("notice", ""), ops_rendered,
+        return ReportResult(store.token_map.reveal(cached["report"]), cached["status"], cached.get("notice", ""), ops_rendered,
                             facts.as_list(), [], cached=True)
 
     payload = {
@@ -194,7 +197,8 @@ def generate_savings_report(store: Store, client: LLMClient, own_names: list[str
         text = _fallback_text(ops_rendered, facts)
     if status == "ok":
         store.cache_put(cache_key, json.dumps({"report": text, "status": status, "notice": notice}))
-    return ReportResult(text, status, notice, ops_rendered, facts.as_list(), [e.to_dict() for e in llm.trace])
+    return ReportResult(store.token_map.reveal(text), status, notice, ops_rendered, facts.as_list(),
+                        [e.to_dict() for e in llm.trace])
 
 
 def _fallback_text(ops: list[dict], facts: FactSheet) -> str:

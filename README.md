@@ -35,7 +35,14 @@ MCP clients ──/mcp──────┘   parse → categorise →  └─�
   It runs one overview turn after ingest (summary, charts, three suggested questions). `render_chart` takes fact ids
   from the current turn, so charts can only show exact computed values. The static dashboard is the instant home
   and the fallback.
-- **Chat caps:** 3 tool rounds, 8 tool calls, 6 LLM calls, 45 s. Facts are per turn.
+- **Chat caps:** 3 tool rounds, 8 tool calls, 6 LLM calls, 45 s. Facts are per turn. The overview turn counts too.
+- **Categorise fallback (D6):** rules first; leftover unique merchant names (redacted, digits and person tokens
+  removed) go to the LLM in one batched, guarded call; answers are cached as rules and marked AI-suggested.
+- **Names:** the LLM only ever sees `[PERSON_n]` tokens; answers put the real names back on your screen only.
+- **LLM provider pool (D23):** up to ~5 OpenAI-compatible routes, one account per provider. A turn pins one
+  route; the pool switches at 80% of a route's quota (OpenRouter `/key`, Groq rate-limit headers, or a local
+  counter), cools it until the provider's reset (else 24 h), and on a 429 retries the call on the next route.
+  Keys come from env vars and are never logged, stored or shown; "What the LLM saw" shows route + model.
 
 ## Run locally
 
@@ -46,7 +53,10 @@ cd web; npm install; npm run build; cd ..
 .\.venv\Scripts\python -m fincore.server.app      # http://127.0.0.1:8000 (binds localhost only)
 ```
 
-Uploads need the sandbox: set the Sandcovery values, or for development only `PARSE_SANDBOX=local_subprocess`.
+Uploads need the sandbox (D22): `SANDBOX_MODE=remote` (Sandcovery, default), `local-subprocess` (isolated child
+process: timeout, memory cap on Linux, sockets disabled; approved fallback) or `off` (in-process, dev only).
+Check a backend with `.\.venv\Scripts\python scripts\sandbox_smoke.py --mode remote` (cold/warm latency,
+5 parallel calls, leftover files).
 
 Dev UI with hot reload: `cd web; npm run dev` (proxies `/api` and `/mcp` to port 8000).
 
@@ -60,9 +70,11 @@ Tests: `.\.venv\Scripts\python -m pytest -q`
 | `DEPLOY_MODE` | local | `hosted` = per-visitor in-memory sessions, Gmail off |
 | `LLM_PROVIDER` | fake | `openai_compat` for OpenRouter / Groq / Cerebras / any OpenAI-compatible API |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | | provider + model are config only |
+| `LLM_PROVIDER=pool`, `LLM_ROUTES`, `LLM_SWITCH_AT` | 0.8 | provider pool (D23); see `.env.example` |
 | `RATE_LIMIT_PER_MINUTE` / `_PER_DAY` | 30 / 2000 | LLM runs per visitor / site-wide |
 | `BASIC_AUTH_USER` / `_PASSWORD` | | protects the hosted demo |
-| `PARSE_SANDBOX` | sandcovery | `local_subprocess` is a dev/test backend only |
+| `SANDBOX_MODE` | remote | `remote` (Sandcovery) / `local-subprocess` / `off` |
+| `MCP_HTTP` | on locally, off hosted | remote MCP at `/mcp` is parked for hosted (R-A3) |
 | `SANDCOVERY_API_KEY`, `SANDCOVERY_BASE_URL` | | needed for uploads and Gmail import |
 | `PROFILE_PATH` | profile.local.toml | names, DOB, PAN, card digits, password templates, Gmail senders |
 
@@ -72,7 +84,7 @@ app and every test runs without an API key.
 ### MCP
 
 - Claude Desktop (stdio): command `<repo>\.venv\Scripts\fincore-mcp.exe`
-- Streamable HTTP: `http://127.0.0.1:8000/mcp/`
+- Streamable HTTP: `http://127.0.0.1:8000/mcp/` (local only; off on hosted unless `MCP_HTTP=true`)
 
 Public tools (all read-only): `list_data_coverage`, `get_spend_summary`, `get_cash_flow`, `compare_periods`,
 `find_subscriptions`, `get_transactions`, `get_portfolio_summary`, `project_savings`.

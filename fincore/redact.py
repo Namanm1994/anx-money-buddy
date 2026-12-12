@@ -52,6 +52,15 @@ class TokenMap:
             self.tokens[key] = f"[{kind}_{self.counters[kind]}]"
         return self.tokens[key]
 
+    def reveal(self, text: str, kinds: tuple[str, ...] = ("PERSON", "NAME")) -> str:
+        """Local display only: put real names back in place of their tokens (never sent anywhere).
+        Account, card, UPI and other identifiers stay tokenised."""
+        back = {tok: key.split(":", 1)[1].title() for key, tok in self.tokens.items()
+                if key.split(":", 1)[0] in kinds}
+        if not back:
+            return text
+        return TOKEN_RE.sub(lambda m: back.get(m.group(0), m.group(0)), text)
+
     def load(self, rows: list[tuple[str, str]]) -> None:
         for key, tok in rows:
             self.tokens[key] = tok

@@ -31,7 +31,10 @@ class LLMResponse:
 
 
 class LLMError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None, headers: dict[str, str] | None = None):
+        super().__init__(message)
+        self.status = status
+        self.headers = headers or {}
 
 
 class LLMClient(Protocol):
@@ -54,6 +57,7 @@ class OpenAICompatClient:
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         self._http = httpx.Client(headers=headers, transport=transport)
+        self.last_headers: dict[str, str] = {}
 
     def chat(self, messages: list[dict], tools: list[dict] | None = None, timeout: float | None = None) -> LLMResponse:
         body: dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0}
@@ -64,12 +68,14 @@ class OpenAICompatClient:
             r = self._http.post(f"{self.base_url}/chat/completions", json=body, timeout=timeout or self._timeout)
         except httpx.HTTPError as exc:
             raise LLMError(f"LLM request failed: {type(exc).__name__}") from exc
+        self.last_headers = {k.lower(): v for k, v in r.headers.items()}
         if r.status_code >= 400:
-            raise LLMError(f"LLM provider returned HTTP {r.status_code}")
-        data = r.json()
+            raise LLMError(f"LLM provider returned HTTP {r.status_code}", status=r.status_code,
+                           headers=self.last_headers)
         try:
+            data = r.json()
             msg = data["choices"][0]["message"]
-        except (KeyError, IndexError) as exc:
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise LLMError("malformed LLM response") from exc
         calls = []
         for tc in msg.get("tool_calls") or []:
@@ -100,6 +106,7 @@ class TraceEntry:
     blocked_type: str | None = None
     blocked_source: str | None = None
     ms: int = 0
+    model: str = ""  # provider route + model name; never keys
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -114,7 +121,10 @@ class GuardedLLM:
 
     @property
     def model(self) -> str:
-        return getattr(self.client, "model", "unknown")
+        try:
+            return getattr(self.client, "model", "unknown")
+        except LLMError:
+            return "unavailable"
 
     def chat(self, messages: list[dict], tools: list[dict] | None = None, timeout: float | None = None) -> LLMResponse:
         try:
@@ -129,13 +139,14 @@ class GuardedLLM:
         try:
             resp = self.client.chat(outbound, tools, timeout=timeout)
         except LLMError as exc:
-            self.trace.append(TraceEntry("error", str(exc), request=outbound, ms=int((time.monotonic() - t0) * 1000)))
+            self.trace.append(TraceEntry("error", str(exc), request=outbound, ms=int((time.monotonic() - t0) * 1000),
+                                         model=self.model))
             raise
         out = {"content": resp.content, "tool_calls": [tc.__dict__ for tc in resp.tool_calls]}
         brief = (f"→ {len(resp.tool_calls)} tool call(s): " + ", ".join(tc.name for tc in resp.tool_calls)) \
             if resp.tool_calls else f"→ answer ({len(resp.content or '')} chars)"
         self.trace.append(TraceEntry("sent", f"{_summary(outbound)} {brief}", request=outbound, response=out,
-                                     ms=int((time.monotonic() - t0) * 1000)))
+                                     ms=int((time.monotonic() - t0) * 1000), model=self.model))
         return resp
 
 
@@ -143,4 +154,7 @@ def make_client(settings: Settings) -> LLMClient:
     if settings.llm_provider == "fake":
         from fincore.llm.fake import FakeLLM
         return FakeLLM()
+    if settings.llm_provider == "pool":
+        from fincore.llm.pool import PooledClient, get_pool
+        return PooledClient(get_pool(settings))
     return OpenAICompatClient(settings.llm_base_url, settings.llm_api_key, settings.llm_model, settings.llm_timeout_s)

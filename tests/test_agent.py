@@ -106,7 +106,8 @@ def test_llm_error_degrades(sample_store, settings):
 
 
 def test_scripted_video_questions_with_fake_brain(sample_store, settings):
-    for q in ("Where am I leaking money?", "Which subscriptions overlap?", "Why did spending jump in October?"):
+    from fincore.eval_questions import QUESTIONS
+    for q in QUESTIONS:
         res = run_chat_turn(sample_store, FakeLLM(), q, settings)
         assert res.status == "ok", (q, res.notice)
         assert res.counts["llm_calls"] <= 6 and res.counts["tool_calls"] <= 8 and res.counts["rounds"] <= 3

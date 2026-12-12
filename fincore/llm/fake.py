@@ -225,11 +225,26 @@ def _report(payload: dict) -> str:
     return "\n".join(lines)
 
 
+_CATEGORY_HINTS = [("Fees & Charges", ("SURCHARGE", "FEE", "CHARGE", "PENALTY")),
+                   ("Food & Dining", ("CAFE", "RESTAURANT", "KITCHEN", "BAKERY", "DHABA")),
+                   ("Groceries", ("MART", "GROCER", "SUPERMARKET", "KIRANA")),
+                   ("Health", ("PHARMA", "CLINIC", "HOSPITAL", "MEDICAL")),
+                   ("Transport", ("METRO", "CAB", "TAXI", "PARKING"))]
+
+
+def _guess_category(name: str) -> str:
+    up = name.upper()
+    return next((cat for cat, words in _CATEGORY_HINTS if any(w in up for w in words)), "unknown")
+
+
 class FakeLLM:
     model = "fake-demo-brain"
 
     def chat(self, messages: list[dict], tools: list[dict] | None = None, timeout: float | None = None) -> LLMResponse:
         system = messages[0].get("content", "") if messages else ""
+        if "MODE: CATEGORIZE" in system:
+            names = json.loads(messages[-1]["content"].split("\n", 1)[1])
+            return LLMResponse(content=json.dumps({n: _guess_category(n) for n in names}))
         if "MODE: REPORT" in system:
             payload = json.loads(messages[-1]["content"].split("DATA:", 1)[1])
             return LLMResponse(content=_report(payload))

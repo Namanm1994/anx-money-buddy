@@ -168,6 +168,21 @@ class Store:
     def cache_put(self, key: str, payload: str) -> None:
         self._exec("INSERT OR REPLACE INTO llm_cache VALUES (?, ?)", (key, payload))
 
+    def merchant_rules(self) -> dict[str, str]:
+        return dict(self._rows("SELECT merchant, category FROM merchant_cache"))
+
+    def put_merchant_rule(self, merchant: str, category: str, source: str) -> None:
+        self._exec("INSERT OR REPLACE INTO merchant_cache VALUES (?, ?, ?)", (merchant, category, source))
+
+    def set_categories(self, updates: list[tuple[str, str]], source: str) -> None:
+        """updates: (category, txn_id) pairs."""
+        if not updates:
+            return
+        with self._lock:
+            self._conn.executemany("UPDATE transactions SET category=?, category_source=? WHERE id=?",
+                                   [(c, source, tid) for c, tid in updates])
+            self._conn.commit()
+
     def seen_message(self, message_id: str) -> bool:
         return bool(self._rows("SELECT 1 FROM seen_messages WHERE message_id=?", (message_id,)))
 
@@ -177,7 +192,8 @@ class Store:
     def data_version(self) -> str:
         n = self._rows("SELECT COUNT(*), COALESCE(MAX(id), '') FROM transactions")[0]
         h = self._rows("SELECT COUNT(*) FROM holdings")[0][0]
-        return f"{n[0]}:{n[1]}:{h}"
+        ai = self._rows("SELECT COUNT(*) FROM transactions WHERE category_source='ai_suggested'")[0][0]
+        return f"{n[0]}:{n[1]}:{h}:{ai}"
 
     def clear(self) -> None:
         with self._lock:

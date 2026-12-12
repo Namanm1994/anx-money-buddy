@@ -32,6 +32,7 @@ MERCHANT_RULES: list[MerchantRule] = [
     MerchantRule("FINANCE CHARGE", "Card interest", "Fees & Charges"),
     MerchantRule("ANNUAL FEE", "Card annual fee", "Fees & Charges"),
     MerchantRule("SMS CHARGES", "Bank charges", "Fees & Charges"),
+    MerchantRule("FUEL SURCHARGE", "Fuel surcharge", "Fees & Charges"),
     MerchantRule("ATM WDL", "ATM withdrawal", "Cash"),
     MerchantRule("CASH WITHDRAWAL", "ATM withdrawal", "Cash"),
     MerchantRule("AMAZON WEB SERVICES", "AWS", "Subscriptions"),

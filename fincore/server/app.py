@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from fincore.agent import run_chat_turn, run_overview_turn
+from fincore.categorize_llm import categorize_unknown
 from fincore.config import Settings, get_settings
 from fincore.facts import FactSheet
 from fincore.llm.client import make_client, LLMError
@@ -46,15 +47,29 @@ class GmailSyncIn(BaseModel):
     confirm_ids: list[str] | None = None
 
 
+def _model_label(settings: Settings) -> str:
+    if settings.llm_provider == "fake":
+        return "fake-demo-brain"
+    if settings.llm_provider == "pool":
+        try:
+            from fincore.llm.pool import parse_routes
+            return "pool: " + ", ".join(f"{r.name}:{r.model}" for r in parse_routes(settings.llm_routes))
+        except LLMError:
+            return "pool (misconfigured)"
+    return settings.llm_model
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     sessions = SessionManager(settings)
     limiter = RateLimiter(settings.rate_limit_per_minute, settings.rate_limit_per_day)
-    mcp = build_mcp(settings, sessions.mcp_session)
-    mcp_app = mcp.http_app(path="/")
+    mcp_app = build_mcp(settings, sessions.mcp_session).http_app(path="/") if settings.mcp_http_enabled else None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        if mcp_app is None:
+            yield
+            return
         async with mcp_app.lifespan(app):
             yield
 
@@ -90,6 +105,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def guard_names(s: Session) -> list[str]:
         return s.profile.names
 
+    def categorize_after_ingest(request: Request, s: Session) -> dict | None:
+        """D6 fallback after every ingest: unique unknown merchants -> one guarded LLM call. Best effort;
+        counts against the hosted LLM budget and is skipped silently when the budget is spent."""
+        visitor = getattr(request.state, "sid", None) or (request.client.host if request.client else "anon")
+
+        def client() -> Any:
+            try:
+                limiter.check(visitor)
+            except RateLimited as exc:
+                raise LLMError("LLM budget spent") from exc
+            return make_client(settings)
+
+        return categorize_unknown(s.store, client, guard_names(s)).to_dict()
+
     # ------------------------------------------------------------ meta
     @app.get("/api/health")
     def health() -> dict:
@@ -100,7 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "app_name": settings.app_name,
             "mode": settings.deploy_mode,
-            "llm": {"provider": settings.llm_provider, "model": settings.llm_model or "fake-demo-brain"},
+            "llm": {"provider": settings.llm_provider, "model": _model_label(settings)},
             "features": {"gmail": settings.gmail_enabled, "uploads": True, "sandbox": settings.sandbox_mode},
             "limits": {"chat_rounds": settings.chat_max_rounds, "chat_tool_calls": settings.chat_max_tool_calls,
                        "chat_llm_calls": settings.chat_max_llm_calls, "chat_seconds": settings.chat_max_seconds,
@@ -114,14 +143,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # ------------------------------------------------------------ data in
     @app.post("/api/sample")
-    def sample(s: Session = Depends(session)) -> dict:
+    def sample(request: Request, s: Session = Depends(session)) -> dict:
         s.store.clear()
         results = load_sample(s.store)
         s.profile, s.label = SAMPLE_PROFILE, "sample"
-        return {"results": results}
+        return {"results": results, "categorize": categorize_after_ingest(request, s)}
 
     @app.post("/api/upload")
-    async def upload(files: list[UploadFile] = File(...), s: Session = Depends(session)) -> dict:
+    async def upload(request: Request, files: list[UploadFile] = File(...), s: Session = Depends(session)) -> dict:
         if s.label == "sample":
             s.store.clear()
             s.profile = Profile() if settings.is_hosted else load_profile(settings.profile_path)
@@ -136,9 +165,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 del data  # raw file dropped right after parse (P7)
                 await f.close()
             out.append(res.to_dict() | {"name": f.filename})
+        categorized = None
         if any(r["status"] == "added" for r in out):
             s.label = "uploads"
-        return {"results": out}
+            categorized = categorize_after_ingest(request, s)
+        return {"results": out, "categorize": categorized}
 
     @app.delete("/api/data")
     def delete_data(s: Session = Depends(session)) -> dict:
@@ -198,7 +229,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # ------------------------------------------------------------ Gmail (local only)
     @app.post("/api/gmail/sync")
-    def gmail_sync(body: GmailSyncIn, s: Session = Depends(session)) -> dict:
+    def gmail_sync(request: Request, body: GmailSyncIn, s: Session = Depends(session)) -> dict:
         if not settings.gmail_enabled:
             raise HTTPException(403, "Gmail is available when running locally.")
         from fincore import gmail
@@ -210,10 +241,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, str(exc)) from exc
         if not body.dry_run and any(r.get("status") == "added" for r in out.get("results", [])):
             s.label = "gmail"
+            out["categorize"] = categorize_after_ingest(request, s)
         return out
 
     # ------------------------------------------------------------ MCP + UI
-    app.mount("/mcp", mcp_app)
+    if mcp_app is not None:
+        app.mount("/mcp", mcp_app)
 
     if WEB_DIST.exists():
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")

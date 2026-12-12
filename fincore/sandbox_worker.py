@@ -31,8 +31,34 @@ def parse_payload(payload: bytes, kind: str) -> dict:
         return {"error": "unreadable"}
 
 
+def deny_network() -> None:
+    """Defence in depth for the local-subprocess backend: the parser process cannot open sockets."""
+    import socket
+
+    def _blocked(*_a, **_k):
+        raise OSError("network access is disabled in the parsing sandbox")
+
+    socket.socket = _blocked  # type: ignore[assignment,misc]
+    socket.create_connection = _blocked  # type: ignore[assignment]
+    socket.getaddrinfo = _blocked  # type: ignore[assignment]
+
+
+def limit_memory(max_mb: int) -> None:
+    """POSIX only (the Docker image): cap the address space of the parser process."""
+    try:
+        import resource
+    except ImportError:  # Windows dev machines: timeout still applies
+        return
+    limit = max_mb * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+
 def main() -> None:
     kind = sys.argv[1] if len(sys.argv) > 1 else "pdf"
+    max_mb = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    if max_mb:
+        limit_memory(max_mb)
+    deny_network()
     sys.stdout.write(json.dumps(parse_payload(sys.stdin.buffer.read(), kind)))
 
 

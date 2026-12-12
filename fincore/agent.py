@@ -59,6 +59,7 @@ class ChatResult:
     counts: dict = field(default_factory=dict)
     charts: list[dict] = field(default_factory=list)
     suggestions: list[str] = field(default_factory=list)
+    model: str = ""  # provider route + model name shown in "What the LLM saw" (never keys)
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -150,7 +151,11 @@ async def _turn(store: Store, client: LLMClient, question: str, settings: Settin
     def result(answer: str, status: str, notice: str = "", used: list[str] | None = None,
                blocked: dict | None = None) -> ChatResult:
         used_facts = [f for f in facts.as_list() if used and f["id"] in used]
-        return ChatResult(answer=answer, status=status, notice=notice, steps=steps,
+        try:
+            model = llm.model
+        except LLMError:
+            model = "unavailable"
+        return ChatResult(answer=store.token_map.reveal(answer), status=status, model=model, notice=notice, steps=steps,
                           trace=[e.to_dict() for e in llm.trace], facts_used=used_facts, blocked=blocked,
                           counts={"rounds": rounds, "tool_calls": tool_calls, "llm_calls": llm.calls,
                                   "seconds": round(time.monotonic() - t0, 2)},

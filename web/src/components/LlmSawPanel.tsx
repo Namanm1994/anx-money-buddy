@@ -30,7 +30,7 @@ function TraceRow({ n, t }: { n: number; t: TraceEntry }) {
       <button className="flex w-full items-start gap-2 px-2 py-1.5 text-left" onClick={() => !blocked && setOpen(!open)}>
         {blocked ? <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-destructive" /> : <span className="text-muted-foreground">{n}.</span>}
         <span className={cn('font-mono', blocked && 'text-destructive')}>{t.summary}</span>
-        {!blocked && <span className="ml-auto shrink-0 text-muted-foreground">{t.ms} ms</span>}
+        {!blocked && <span className="ml-auto shrink-0 text-muted-foreground">{t.model ? `${t.model} · ` : ''}{t.ms} ms</span>}
       </button>
       {open && (
         <div className="grid gap-2 border-t p-2 md:grid-cols-2">

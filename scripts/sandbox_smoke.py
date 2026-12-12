@@ -1,6 +1,6 @@
 """Smoke test for the parsing sandbox (D22). Works against any SANDBOX_MODE.
 
-Checks: 1 parser (synthetic) on 1 PDF, single-call latency, 5 parallel calls, and that the
+Checks: 1 parser (synthetic) on 1 PDF, cold and warm latency, 5 parallel calls, and that the
 backend left no files behind. Uses only fictional sample data. Exit code 0 = pass.
 
     python scripts/sandbox_smoke.py                      # uses SANDBOX_MODE from .env
@@ -53,8 +53,12 @@ def main() -> int:
     except SandboxUnavailable as exc:
         print(f"FAIL  sandbox unavailable: {exc}")
         return 2
-    print(f"{'PASS' if n == expected else 'FAIL'}  single call: {dt * 1000:.0f} ms, {n} rows (expected {expected})")
+    print(f"{'PASS' if n == expected else 'FAIL'}  cold call: {dt * 1000:.0f} ms, {n} rows (expected {expected})")
     ok &= n == expected
+    dt, n = one()
+    fast = dt < 10.0  # D22 pass bar: under ~10 s per PDF warm
+    print(f"{'PASS' if n == expected and fast else 'FAIL'}  warm call: {dt * 1000:.0f} ms (bar: < 10 s)")
+    ok &= n == expected and fast
 
     t0 = time.perf_counter()
     with ThreadPoolExecutor(a.parallel) as ex:
