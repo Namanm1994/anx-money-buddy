@@ -1,0 +1,89 @@
+# Finance Agent (working name)
+
+> The product name lives in one place: `APP_NAME` (env) / `DEFAULT_APP_NAME` in `fincore/config.py`.
+> The UI, API title and MCP server name all read it from there. The Python package is the neutral `fincore`.
+
+Drop in bank and card statements; get exact numbers on where money goes, which subscriptions overlap, and
+how much more could be saved and invested. The LLM never sees personal details and never does math.
+
+**Not financial advice.** Figures are computed from your statements; suggestions are options, not
+recommendations from a licensed adviser.
+
+## How it works
+
+```
+React UI ──REST /api/*──┐                         ┌── MCP stdio (Claude Desktop)
+                        ├── fincore (core lib) ───┤
+MCP clients ──/mcp──────┘   parse → categorise →  └── generate_savings_report / chat (our LLM call)
+                            redact → store (SQLite) → read-only tools → facts {id, value, display}
+```
+
+- **Ingest:** PDF/CSV/TXT → decrypt with local password patterns → pluggable parser registry
+  (`fincore/parsers/`, synthetic demo format + generic CSV; bank formats plug in later) → reconcile
+  (per-kind formula; failures stay in totals with a red badge) → categorise on raw text → redact → store.
+- **Money rules (D2):** `Decimal` amount + direction. Card bill payments are `liability_payment`, not spend.
+  Matched refunds net against their merchant; cashback is income; reversals pair and drop.
+- **Privacy:** regex + positional UPI redaction with typed per-session tokens (`[PERSON_1]`, `[UPI_2]`, `[REF]`),
+  then an outbound guard that scans every string before any LLM call. A block sends nothing and the UI
+  names the PII type (never the value). "What the LLM saw" shows every call of the turn.
+- **Numbers:** tools return `{id, value, display}`. The LLM writes `{f3}`; code substitutes the exact display
+  string. Any raw number it types fails validation → one retry → exact facts shown instead.
+- **Chat caps:** 3 tool rounds, 8 tool calls, 6 LLM calls, 45 s. Facts are per turn.
+
+## Run locally
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\pip install -e ".[dev,gmail]"
+cd web; npm install; npm run build; cd ..
+.\.venv\Scripts\python -m fincore.server.app      # http://127.0.0.1:8000 (binds localhost only)
+```
+
+Dev UI with hot reload: `cd web; npm run dev` (proxies `/api` and `/mcp` to port 8000).
+
+Tests: `.\.venv\Scripts\python -m pytest -q`
+
+### Configuration (`.env`, see `.env.example`)
+
+| Setting | Default | Notes |
+|---|---|---|
+| `APP_NAME` | Finance Agent | product name, one place |
+| `DEPLOY_MODE` | local | `hosted` = per-visitor in-memory sessions, Gmail off |
+| `LLM_PROVIDER` | fake | `openai_compat` for OpenRouter / Groq / Cerebras / any OpenAI-compatible API |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | | provider + model are config only |
+| `RATE_LIMIT_PER_MINUTE` / `_PER_DAY` | 30 / 2000 | LLM runs per visitor / site-wide |
+| `BASIC_AUTH_USER` / `_PASSWORD` | | protects the hosted demo |
+| `PROFILE_PATH` | profile.local.toml | names, DOB, PAN, card digits, password templates, Gmail senders |
+
+The `fake` provider is a deterministic stand-in that calls tools and answers with placeholders, so the whole
+app and every test runs without an API key.
+
+### MCP
+
+- Claude Desktop (stdio): command `<repo>\.venv\Scripts\fincore-mcp.exe`
+- Streamable HTTP: `http://127.0.0.1:8000/mcp/`
+
+Public tools (all read-only): `list_data_coverage`, `get_spend_summary`, `get_cash_flow`, `compare_periods`,
+`find_subscriptions`, `get_transactions`, `get_portfolio_summary`, `project_savings`.
+Ingest, passwords and the report are never MCP tools. `sync_gmail_statements` exists only on local stdio.
+
+### Gmail (local only)
+
+1. Google Cloud project → enable Gmail API → OAuth consent screen (External, Testing, add yourself).
+2. OAuth client (Desktop app) → save as `credentials.json` in the repo root (git-ignored).
+3. Add bank sender addresses to `[gmail] senders` in `profile.local.toml`.
+4. UI → Connect Gmail → Find statement emails → confirm → import. First run opens a browser for consent.
+
+### Docker
+
+```powershell
+docker build -t finance-agent .
+docker run -p 8000:8000 -e BASIC_AUTH_USER=judge -e BASIC_AUTH_PASSWORD=change-me finance-agent
+```
+
+## Privacy limits (honest list)
+
+- Redaction is regex + positional rules; third-party names in free-text narrations may slip through (N3/D15 open).
+  The outbound guard is the last line of defence and blocks on known PII patterns and your own names.
+- Hosted uploads are parsed in memory and dropped after parsing; sandboxed parsing (Sandcovery) is a scaffold.
+- Choose an LLM provider whose terms exclude training on inputs before using real statements.

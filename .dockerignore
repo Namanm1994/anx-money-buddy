@@ -1,0 +1,11 @@
+.venv
+.git
+data
+web/node_modules
+web/dist
+**/__pycache__
+.env
+credentials.json
+token.json
+*.local.toml
+*.pdf

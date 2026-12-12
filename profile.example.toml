@@ -1,0 +1,18 @@
+# Copy to profile.local.toml (git-ignored). Used ONLY locally by the PDF password helper and
+# own-name redaction. Never sent to an LLM or MCP client, never logged.
+[profile]
+names = ["Your Full Name"]
+dob = "1990-01-31"
+pan = "ABCDE1234F"
+card_last4 = ["1234"]
+phones = []
+emails = []
+
+[passwords]
+# per-institution templates; variables: first4_upper, first4_lower, name_upper, dob_ddmm, dob_ddmmyy,
+# dob_ddmmyyyy, dob_yyyy, pan, pan_lower, card_last4
+"Demo Bank" = ["{first4_upper}{dob_ddmm}"]
+default = ["{dob_ddmmyyyy}"]
+
+[gmail]
+senders = ["statements@yourbank.example"]
