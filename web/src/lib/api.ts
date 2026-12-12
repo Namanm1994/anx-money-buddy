@@ -69,6 +69,7 @@ export const api = {
   statements: () => req<{ statements: Record<string, string | number | boolean | null>[] }>('GET', '/api/statements'),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tool: <T = any>(name: string, args: Record<string, unknown> = {}) => req<T>('POST', `/api/tools/${name}`, args),
+  categoryPie: <T = any>(period: string) => req<T>('GET', `/api/dashboard/category_pie?period=${encodeURIComponent(period)}&top=6`),
   report: () => req<ReportResult>('POST', '/api/report'),
   chat: (message: string) => req<ChatResult>('POST', '/api/chat', { message }),
   overview: () => req<ChatResult>('POST', '/api/overview'),

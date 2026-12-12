@@ -105,3 +105,22 @@ def test_schemas():
     names = [s["function"]["name"] for s in openai_tool_schemas()]
     assert len(names) <= 8 and "generate_savings_report" not in names
     assert all(TOOLS[n].description for n in names)
+
+
+def test_category_pie_groups_rest_into_other_and_sums_to_100(sample_store):
+    from decimal import Decimal
+    from fincore.facts import FactSheet
+    from fincore.tools import Ctx, category_pie, get_spend_summary
+    pie = category_pie(Ctx(sample_store, FactSheet()), "all", 3)
+    cats = [s["category"] for s in pie["slices"]]
+    assert len(cats) == 4 and cats[-1] == "Other" and pie["slices"][-1]["members"]
+    assert sum(Decimal(s["share"]["value"]) for s in pie["slices"]) == Decimal("100")
+    total = sum(Decimal(s["amount"]["value"]) for s in pie["slices"])
+    assert total == Decimal(pie["total_spend"]["value"])
+    full = get_spend_summary(Ctx(sample_store, FactSheet()), "all")
+    assert [c["category"] for c in full["categories"][:3]] == cats[:3]
+
+
+def test_category_pie_is_not_an_llm_tool():
+    from fincore.tools import TOOLS
+    assert "category_pie" not in TOOLS

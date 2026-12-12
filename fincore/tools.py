@@ -506,6 +506,28 @@ def _obj(props: dict, required: list[str] | None = None) -> dict:
 
 PERIOD_PARAM = {"type": "string", "description": "'all', 'latest', 'YYYY-MM', 'YYYY-MM:YYYY-MM' or 'last_N_months'"}
 
+def category_pie(ctx: Ctx, period: str = "all", top: int = 6) -> dict:
+    """Dashboard only (not an LLM/MCP tool): the top categories plus one "Other" slice, with shares that
+    sum to exactly 100%. All sums done here in Decimal so the pie shows exact figures."""
+    months = resolve_period(ctx.store, period)
+    f = ctx.facts
+    totals = _category_totals([t for t in ctx.txns() if _month_of(t.date) in months and spend_amount(t)])
+    ordered = [(c, v) for c, v in sorted(totals.items(), key=lambda kv: kv[1], reverse=True) if v > 0]
+    top = max(1, min(int(top), 12))
+    slices = ordered[:top]
+    rest = ordered[top:]
+    if rest:
+        slices.append(("Other", sum((v for _, v in rest), ZERO)))
+    shares = largest_remainder_pcts([v for _, v in slices])
+    return {
+        "period": [month_display(m) for m in months],
+        "total_spend": f.money(sum((v for _, v in ordered), ZERO), "total spend"),
+        "slices": [{"category": c, "amount": f.money(v, f"{c} spend"), "share": f.percent(sh, f"{c} share of spend"),
+                    "members": [m for m, _ in rest] if c == "Other" and rest else [c]}
+                   for (c, v), sh in zip(slices, shares)],
+    }
+
+
 TOOLS: dict[str, ToolSpec] = {s.name: s for s in [
     ToolSpec("list_data_coverage", list_data_coverage,
              "Call first. Lists accounts and months with data, gaps, incomplete months and missing-card warnings.",

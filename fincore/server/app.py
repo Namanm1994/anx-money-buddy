@@ -195,6 +195,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except (ValueError, TypeError) as exc:
             raise HTTPException(400, str(exc)[:200]) from exc
 
+    @app.get("/api/dashboard/category_pie")
+    def pie(period: str = "all", top: int = 6, s: Session = Depends(session)) -> dict:
+        from fincore.tools import Ctx, category_pie
+        try:
+            return category_pie(Ctx(s.store, FactSheet()), period, top)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(400, str(exc)[:200]) from exc
+
     # ------------------------------------------------------------ LLM features
     @app.post("/api/report", dependencies=[Depends(llm_budget)])
     def report(s: Session = Depends(session)) -> dict:
