@@ -26,11 +26,17 @@ fact {id, value, display}: quote the display string exactly and never recompute 
 Descriptions are redacted ([PERSON_1], [UPI_2], [REF]). All tools are read-only."""
 
 
-def build_mcp(settings: Settings, session_provider: Callable[[], Session], local_stdio: bool = False) -> FastMCP:
+def build_mcp(settings: Settings, session_provider: Callable[[], Session], local_stdio: bool = False,
+              facts_provider: Callable[[], FactSheet] | None = None, internal: bool = False) -> FastMCP:
+    """Public server: a fresh FactSheet per call. Internal (in-app agent, D19): every call writes into the
+    turn's FactSheet so placeholders and chart ids stay unique and checkable, plus app-only tools."""
     mcp = FastMCP(name=settings.app_name, instructions=INSTRUCTIONS)
 
+    def sheet() -> FactSheet:
+        return facts_provider() if facts_provider else FactSheet()
+
     def run(name: str, **args) -> str:
-        out = run_tool(name, session_provider().store, FactSheet(), args)
+        out = run_tool(name, session_provider().store, sheet(), args)
         return json.dumps(out, ensure_ascii=False, default=str)
 
     @mcp.tool(annotations=READ_ONLY)
@@ -77,6 +83,35 @@ def build_mcp(settings: Settings, session_provider: Callable[[], Session], local
         """Project a monthly investment over N years at an ASSUMED annual return (%), and compare it with the
         user's average monthly surplus. An illustration, not a forecast."""
         return run("project_savings", monthly_amount=monthly_amount, years=years, expected_return=expected_return)
+
+    if internal:
+        @mcp.tool(annotations=READ_ONLY)
+        def render_chart(kind: str, fact_ids: list[str], title: str, labels: list[str] | None = None) -> str:
+            """Show a chart in the chat. kind: 'bar', 'hbar' (horizontal, best for categories) or 'line' (months).
+            fact_ids: ids of facts returned by tools in THIS turn, all in one unit. labels: optional short
+            label per fact (defaults to the fact's own label). Code draws exact values."""
+            from fincore.charts import build_chart
+            return json.dumps(build_chart(sheet(), kind, fact_ids, title, labels), ensure_ascii=False)
+
+        @mcp.tool(annotations=READ_ONLY)
+        def generate_savings_report() -> str:
+            """Full savings analysis: cash flow plus code-computed savings opportunities with yearly savings.
+            Use for 'how can I save more' or 'analyse my finances'."""
+            from fincore.report import report_payload_for_chat
+            return json.dumps(report_payload_for_chat(session_provider().store, sheet()), ensure_ascii=False, default=str)
+
+        if settings.gmail_enabled:
+            @mcp.tool(annotations=READ_ONLY)
+            def sync_gmail_statements(since_days: int = 60) -> str:
+                """Local only. Lists new bank statement emails in Gmail (from the local sender allowlist).
+                Importing needs the user's confirmation in the app; this tool never imports or takes secrets."""
+                from fincore import gmail
+                from fincore.sandbox import make_sandbox
+                s = session_provider()
+                service = gmail.get_service(settings.gmail_credentials_path, settings.gmail_token_path, interactive=False)
+                out = gmail.sync(service, s.store, s.profile, make_sandbox(settings),
+                                 date.today() - timedelta(days=max(1, min(since_days, 400))), dry_run=True)
+                return json.dumps(out, default=str)
 
     if local_stdio and settings.gmail_enabled:
         @mcp.tool()

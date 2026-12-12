@@ -84,7 +84,7 @@ def test_tool_error_is_returned_to_model(sample_store, settings, scripted):
 
 
 def test_unknown_tool_rejected(sample_store, settings, scripted):
-    llm = scripted([LLMResponse(None, [tc("generate_savings_report")]), LLMResponse("Sorry.")])
+    llm = scripted([LLMResponse(None, [tc("ingest_statements")]), LLMResponse("Sorry.")])
     res = run_chat_turn(sample_store, llm, "report", settings)
     assert res.steps[0]["ok"] is False
 
@@ -111,3 +111,39 @@ def test_scripted_video_questions_with_fake_brain(sample_store, settings):
         assert res.status == "ok", (q, res.notice)
         assert res.counts["llm_calls"] <= 6 and res.counts["tool_calls"] <= 8 and res.counts["rounds"] <= 3
         assert "{f" not in res.answer
+
+
+def test_agent_sees_internal_tools(sample_store, settings, scripted):
+    llm = scripted([LLMResponse("Hello.")])
+    run_chat_turn(sample_store, llm, "hi", settings)
+    names = {t["function"]["name"] for t in llm.requests[0]["tools"]}
+    assert {"render_chart", "generate_savings_report", "list_data_coverage"} <= names
+
+
+def test_render_chart_from_turn_facts(sample_store, settings, scripted):
+    def chart(msgs):
+        data = json.loads(next(m for m in msgs if m["role"] == "tool")["content"])
+        ids = [r["spend"]["id"] for r in data["by_month"]]
+        return LLMResponse(None, [tc("render_chart", {"kind": "bar", "fact_ids": ids, "title": "Spend"}, i=2)])
+    llm = scripted([LLMResponse(None, [tc("get_cash_flow")]), chart, LLMResponse("Here is your spending.")])
+    res = run_chat_turn(sample_store, llm, "chart my spending", settings)
+    assert res.status == "ok" and len(res.charts) == 1
+    c = res.charts[0]
+    assert c["kind"] == "bar" and len(c["data"]) == 6 and c["data"][0]["display"].startswith("₹")
+    assert res.counts["tool_calls"] == 2  # charts count under D11
+
+
+def test_render_chart_rejects_unknown_ids(sample_store, settings, scripted):
+    llm = scripted([LLMResponse(None, [tc("render_chart", {"kind": "bar", "fact_ids": ["f999"], "title": "x"})]),
+                    LLMResponse("No chart.")])
+    res = run_chat_turn(sample_store, llm, "chart", settings)
+    assert res.steps[0]["ok"] is False and "unknown fact ids" in res.steps[0]["error"] and res.charts == []
+
+
+def test_overview_turn(sample_store, settings):
+    from fincore.agent import run_overview_turn
+    res = run_overview_turn(sample_store, FakeLLM(), settings)
+    assert res.status == "ok", res.notice
+    assert 1 <= len(res.charts) <= 2 and len(res.suggestions) == 3
+    assert "Suggested questions" not in res.answer
+    assert res.counts["rounds"] <= 3 and res.counts["tool_calls"] <= 8

@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { api, num, type Fact } from '@/lib/api'
 import { StatementsCard } from './Statements'
+import type { ReactNode } from 'react'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const compact = (v: number) => (Math.abs(v) >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : Math.abs(v) >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`)
@@ -19,7 +20,7 @@ function Tile({ label, fact, hint }: { label: string; fact?: Fact; hint?: string
   )
 }
 
-export function Overview({ version }: { version: number }) {
+export function Overview({ version, top }: { version: number; top?: ReactNode }) {
   const [period, setPeriod] = useState('all')
   const [coverage, setCoverage] = useState<any>(null)
   const [flow, setFlow] = useState<any>(null)
@@ -48,6 +49,7 @@ export function Overview({ version }: { version: number }) {
 
   return (
     <div className="space-y-4">
+      {top}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-muted-foreground">Period</span>
         <select className="rounded-md border bg-card px-2 py-1 text-sm" value={period} onChange={(e) => setPeriod(e.target.value)}>

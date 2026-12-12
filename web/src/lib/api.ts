@@ -27,6 +27,7 @@ export type ChatResult = {
   answer: string; status: string; notice: string; steps: { round: number; tool: string; args: object; ok: boolean; error?: string }[]
   trace: TraceEntry[]; facts_used: { id: string; label: string; display: string }[]; blocked: Blocked
   counts: { rounds?: number; tool_calls?: number; llm_calls?: number; seconds?: number }
+  charts: unknown[]; suggestions: string[]
 }
 
 export type Opportunity = { title: string; kind: string; detail: string; yearly_saving: Fact | null }
@@ -70,6 +71,7 @@ export const api = {
   tool: <T = any>(name: string, args: Record<string, unknown> = {}) => req<T>('POST', `/api/tools/${name}`, args),
   report: () => req<ReportResult>('POST', '/api/report'),
   chat: (message: string) => req<ChatResult>('POST', '/api/chat', { message }),
+  overview: () => req<ChatResult>('POST', '/api/overview'),
   gmailSync: (body: { since_days?: number; dry_run: boolean; confirm_ids?: string[] }) =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     req<any>('POST', '/api/gmail/sync', body),

@@ -80,3 +80,10 @@ def test_basic_auth(tmp_path):
         assert c.get("/api/health").status_code == 200
         tok = base64.b64encode(b"judge:pw").decode()
         assert c.get("/api/meta", headers={"Authorization": f"Basic {tok}"}).status_code == 200
+
+
+def test_overview_endpoint(local):
+    assert local.post("/api/overview").status_code == 409
+    local.post("/api/sample")
+    r = local.post("/api/overview").json()
+    assert r["status"] == "ok" and r["charts"] and len(r["suggestions"]) == 3

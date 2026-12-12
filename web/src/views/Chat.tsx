@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Send, Wrench } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -6,16 +6,23 @@ import { Card, CardContent } from '@/components/ui/card'
 import { GuardBanner } from '@/components/GuardBanner'
 import { LlmSawPanel } from '@/components/LlmSawPanel'
 import { Markdown } from '@/components/Markdown'
+import { ChartCard, type ChartSpec } from '@/components/ChartCard'
 import { api, type ChatResult } from '@/lib/api'
 
 const SUGGESTIONS = ['Where am I leaking money?', 'Which subscriptions overlap?', 'Why did spending jump in October?', 'If I invest 10000 a month for 15 years?']
 
 type Turn = { q: string; r?: ChatResult; error?: string }
 
-export function Chat() {
+export function Chat({ initial, onConsumed }: { initial?: string; onConsumed?: () => void }) {
   const [turns, setTurns] = useState<Turn[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+
+  const asked = useRef<string | null>(null)
+  useEffect(() => {
+    if (initial && asked.current !== initial) { asked.current = initial; onConsumed?.(); ask(initial) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial])
 
   const ask = async (q: string) => {
     if (!q.trim() || busy) return
@@ -44,6 +51,7 @@ export function Chat() {
               <CardContent className="space-y-3 pt-4">
                 <GuardBanner blocked={t.r.blocked} />
                 {!t.r.blocked && <Markdown text={t.r.answer} />}
+                {t.r.charts?.length > 0 && <div className="grid gap-3 md:grid-cols-2">{t.r.charts.map((c, j) => <ChartCard key={j} spec={c as ChartSpec} />)}</div>}
                 {t.r.notice && !t.r.blocked && <p className="text-xs text-warning">{t.r.notice}</p>}
                 {t.r.steps.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">

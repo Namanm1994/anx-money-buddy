@@ -118,8 +118,8 @@ def build_opportunities(ctx: Ctx, data: dict) -> list[dict]:
     return ops
 
 
-def collect(store: Store) -> tuple[FactSheet, dict]:
-    facts = FactSheet()
+def collect(store: Store, facts: FactSheet | None = None) -> tuple[FactSheet, dict]:
+    facts = facts if facts is not None else FactSheet()
     ctx = Ctx(store, facts)
     months, complete = coverage_months(store)
     data: dict = {"coverage": list_data_coverage(ctx), "cash_flow": get_cash_flow(ctx, "all"),
@@ -204,3 +204,18 @@ def _fallback_text(ops: list[dict], facts: FactSheet) -> str:
         lines.append(f"{i}. **{o['title']}.** {o['detail']}{saving}")
     lines += ["", "## Key figures", raw_facts_fallback(facts, limit=12)]
     return "\n".join(lines)
+
+
+def report_payload_for_chat(store: Store, facts: FactSheet) -> dict:
+    """Chat path of generate_savings_report (D14/D19): the same fixed analyses and code-computed
+    opportunities, written into the turn's fact sheet. The chat's own LLM call does the wording."""
+    if not store.statements():
+        return {"error": "no statements loaded"}
+    _, data = collect(store, facts)
+    return {
+        "period": data["cash_flow"]["period"],
+        "cash_flow": {k: data["cash_flow"][k] for k in ("income", "spend", "saved", "savings_rate", "invested")},
+        "opportunities": [{"title": o["title"], "detail": o["detail"], "yearly_saving": o["yearly_saving"]}
+                          for o in data["opportunities"]],
+        "warnings": data["coverage"]["warnings"],
+    }

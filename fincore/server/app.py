@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from fincore.agent import run_chat_turn
+from fincore.agent import run_chat_turn, run_overview_turn
 from fincore.config import Settings, get_settings
 from fincore.facts import FactSheet
 from fincore.llm.client import make_client, LLMError
@@ -191,7 +191,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not s.store.statements():
             return {"answer": "Load your statements or the sample data first.", "status": "empty", "steps": [],
                     "trace": [], "facts_used": [], "notice": "", "blocked": None, "counts": {}}
-        return run_chat_turn(s.store, client, body.message, settings, guard_names(s)).to_dict()
+        return run_chat_turn(s.store, client, body.message, settings, guard_names(s), s.profile).to_dict()
+
+    @app.post("/api/overview", dependencies=[Depends(llm_budget)])
+    def overview(s: Session = Depends(session)) -> dict:
+        """D19: one agent turn after ingest (summary, charts, suggested questions).
+        The static dashboard stays as the instant home and the fallback if this fails."""
+        try:
+            client = make_client(settings)
+        except LLMError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        if not s.store.statements():
+            raise HTTPException(409, "no statements loaded")
+        return run_overview_turn(s.store, client, settings, guard_names(s), s.profile).to_dict()
 
     # ------------------------------------------------------------ Gmail (local only)
     @app.post("/api/gmail/sync")

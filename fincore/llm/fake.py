@@ -60,6 +60,10 @@ def _display_to_ym(display: str) -> str:
 def _plan(q: str, coverage: dict) -> list[tuple[str, dict]]:
     months = [m["display"] for m in coverage.get("months", [])]
     named = _months_in_question(q, coverage)
+    if "overview" in q:
+        return [("get_cash_flow", {"period": "all"}), ("get_spend_summary", {"period": "all"})]
+    if any(w in q for w in ("save more", "analyse", "analyze", "savings report", "how can i save")):
+        return [("generate_savings_report", {})]
     if any(w in q for w in ("subscription", "overlap", "recurring", "streaming")):
         return [("find_subscriptions", {})]
     if any(w in q for w in ("jump", "increase", "compare", " vs ", "versus", "went up", "why did")) and months:
@@ -167,6 +171,46 @@ WRITERS = {
 }
 
 
+def _answer_report_tool(r: dict) -> str:
+    cf = r.get("cash_flow", {})
+    lines = [f"You saved {_ph(cf.get('saved'))} of {_ph(cf.get('income'))} earned ({_ph(cf.get('savings_rate'))}). "
+             "The biggest opportunities:"]
+    for o in r.get("opportunities", [])[:4]:
+        saving = f": about {_ph(o['yearly_saving'])} a year" if o.get("yearly_saving") else ""
+        lines.append(f"- {o['title']}{saving}")
+    return "\n".join(lines)
+
+
+WRITERS["generate_savings_report"] = _answer_report_tool
+
+
+def _chart_calls(results: dict) -> list[ToolCall]:
+    calls: list[tuple[str, dict]] = []
+    if "get_cash_flow" in results and results["get_cash_flow"].get("by_month"):
+        rows = results["get_cash_flow"]["by_month"]
+        calls.append(("render_chart", {"kind": "bar", "title": "Spending by month",
+                                       "fact_ids": [r["spend"]["id"] for r in rows],
+                                       "labels": [r["month"]["display"] for r in rows]}))
+    if "get_spend_summary" in results and results["get_spend_summary"].get("categories"):
+        cats = results["get_spend_summary"]["categories"][:6]
+        calls.append(("render_chart", {"kind": "hbar", "title": "Top spending categories",
+                                       "fact_ids": [c["amount"]["id"] for c in cats],
+                                       "labels": [c["category"] for c in cats]}))
+    if "compare_periods" in results:
+        r = results["compare_periods"]
+        rows = (r.get("biggest_increases") or []) + (r.get("biggest_decreases") or [])
+        if rows:
+            calls.append(("render_chart", {"kind": "hbar", "title": f"Change from {r['month_a']} to {r['month_b']}",
+                                           "fact_ids": [x["change"]["id"] for x in rows],
+                                           "labels": [x["category"] for x in rows]}))
+    if "find_subscriptions" in results and results["find_subscriptions"].get("subscriptions"):
+        subs = results["find_subscriptions"]["subscriptions"][:8]
+        calls.append(("render_chart", {"kind": "hbar", "title": "Recurring payments per month",
+                                       "fact_ids": [x["monthly_cost"]["id"] for x in subs],
+                                       "labels": [x["name"] for x in subs]}))
+    return [ToolCall(f"chart_{i}", n, a) for i, (n, a) in enumerate(calls[:2])]
+
+
 def _report(payload: dict) -> str:
     cf = payload.get("cash_flow", {})
     lines = ["## Summary",
@@ -197,6 +241,11 @@ class FakeLLM:
         if tools and len(results) == 1 and "list_data_coverage" in results:
             plan = _plan(q, results["list_data_coverage"])
             return LLMResponse(None, [ToolCall(f"call_{i + 2}", name, args) for i, (name, args) in enumerate(plan)])
+        tool_names = {t["function"]["name"] for t in tools or []}
+        if tools and "render_chart" in tool_names and "render_chart" not in results:
+            charts = _chart_calls(results)
+            if charts:
+                return LLMResponse(None, charts)
         parts = []
         for name, writer in WRITERS.items():
             if name in results and "error" not in results[name]:
@@ -209,4 +258,7 @@ class FakeLLM:
             parts.append("Note: " + " ".join(cov["warnings"]))
         if not parts:
             return LLMResponse("I could not find data for that. Try asking about a month that has statements.")
+        if "overview" in q:
+            parts.append("Suggested questions:\n- Where am I leaking money?\n- Which subscriptions overlap?\n"
+                         "- Why did spending jump in October?")
         return LLMResponse("\n\n".join(parts))
