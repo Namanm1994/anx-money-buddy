@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { api, num, type Fact } from '@/lib/api'
 import { StatementsCard } from './Statements'
+import { CategoryPie, type PieSlice } from '@/components/CategoryPie'
 import type { ReactNode } from 'react'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -26,17 +27,33 @@ export function Overview({ version, top }: { version: number; top?: ReactNode })
   const [flow, setFlow] = useState<any>(null)
   const [spend, setSpend] = useState<any>(null)
   const [drill, setDrill] = useState<{ category: string; data: any } | null>(null)
+  const [pie, setPie] = useState<any>(null)
+  const [colorOrder, setColorOrder] = useState<string[]>([])
+  const [selected, setSelected] = useState<string | null>(null)
 
-  useEffect(() => { api.tool('list_data_coverage').then(setCoverage) }, [version])
+  useEffect(() => {
+    api.tool('list_data_coverage').then(setCoverage)
+    // stable colour order: the all-months ranking, so a category keeps its colour when the period changes
+    api.categoryPie('all').then((p: any) => setColorOrder(p.slices.map((s: PieSlice) => s.category).filter((c: string) => c !== 'Other')))
+  }, [version])
   useEffect(() => {
     api.tool('get_cash_flow', { period }).then(setFlow)
     api.tool('get_spend_summary', { period }).then(setSpend)
+    api.categoryPie(period).then(setPie)
     setDrill(null)
+    setSelected(null)
   }, [period, version])
+
+  const onSlice = (s: PieSlice) => {
+    setSelected(s.category)
+    if (s.category === 'Other') setDrill(null)
+    else openDrill(s.category)
+  }
 
   const openDrill = async (category: string) => {
     const data = await api.tool('get_transactions', { category, month: period === 'all' ? undefined : period, limit: 50 })
     setDrill({ category, data })
+    setTimeout(() => document.getElementById('drill')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50)
   }
 
   const months: Fact[] = coverage?.months ?? []
@@ -49,7 +66,6 @@ export function Overview({ version, top }: { version: number; top?: ReactNode })
 
   return (
     <div className="space-y-4">
-      {top}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-muted-foreground">Period</span>
         <select className="rounded-md border bg-card px-2 py-1 text-sm" value={period} onChange={(e) => setPeriod(e.target.value)}>
@@ -69,6 +85,10 @@ export function Overview({ version, top }: { version: number; top?: ReactNode })
         <Tile label="Saved" fact={flow?.saved} />
         <Tile label="Savings rate" fact={flow?.savings_rate} />
       </div>
+
+      {top}
+
+      <CategoryPie slices={pie?.slices ?? []} total={pie?.total_spend} order={colorOrder} selected={selected} onSelect={onSlice} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* V3 */}
@@ -108,7 +128,7 @@ export function Overview({ version, top }: { version: number; top?: ReactNode })
       </div>
 
       {drill && (
-        <Card>
+        <Card id="drill">
           <CardHeader><CardTitle>{drill.category}: {drill.data.matched.display} transactions, {drill.data.total.display}</CardTitle><CardDescription>Descriptions are redacted. {drill.data.truncated ? 'Showing the 50 largest.' : ''}</CardDescription></CardHeader>
           <CardContent>
             <table className="w-full text-xs">
