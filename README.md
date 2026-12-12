@@ -28,6 +28,11 @@ MCP clients ──/mcp──────┘   parse → categorise →  └─�
   names the PII type (never the value). "What the LLM saw" shows every call of the turn.
 - **Numbers:** tools return `{id, value, display}`. The LLM writes `{f3}`; code substitutes the exact display
   string. Any raw number it types fails validation → one retry → exact facts shown instead.
+- **Agent (D19):** after the fixed ingest pipeline, the in-app agent is an MCP client of our own server (in-process):
+  the public tools plus app-only `render_chart`, `generate_savings_report`, `sync_gmail_statements` (list only).
+  It runs one overview turn after ingest (summary, charts, three suggested questions). `render_chart` takes fact ids
+  from the current turn, so charts can only show exact computed values. The static dashboard is the instant home
+  and the fallback.
 - **Chat caps:** 3 tool rounds, 8 tool calls, 6 LLM calls, 45 s. Facts are per turn.
 
 ## Run locally

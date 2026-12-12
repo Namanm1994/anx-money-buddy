@@ -15,5 +15,4 @@
 | Sandcovery | API key + API details | `fincore/sandbox.py` `SandcoverySandbox` |
 | Hosting | BoxLite account (fallback HF Space/Render) | `Dockerfile` (DEPLOY_MODE=hosted) |
 | UI | Approve V1-V5 look, landing copy, accent colour | `web/src/index.css` `--primary`; `web/src/views/Landing.tsx` |
-| Architecture | Confirm whether the LLM should drive dashboard charts via MCP (raised Dec 12) | would add an MCP tool returning chart specs; core unchanged |
 | Demo | 3 video questions (P10); Wellknown listing (N9) | fake brain already answers the 3 default questions |
