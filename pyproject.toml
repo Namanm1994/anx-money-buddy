@@ -1,6 +1,6 @@
 [project]
 # Neutral distribution name. The product name lives only in fincore/config.py (APP_NAME).
-name = "fincore"
+name = "anx-money-buddy"
 version = "0.1.0"
 description = "Privacy-first personal finance agent: statements in, exact numbers and savings ideas out."
 requires-python = ">=3.11"

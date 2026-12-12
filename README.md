@@ -1,4 +1,4 @@
-# Finance Agent (working name)
+# anx-money-buddy
 
 > The product name lives in one place: `APP_NAME` (env) / `DEFAULT_APP_NAME` in `fincore/config.py`.
 > The UI, API title and MCP server name all read it from there. The Python package is the neutral `fincore`.
@@ -66,7 +66,7 @@ Tests: `.\.venv\Scripts\python -m pytest -q`
 
 | Setting | Default | Notes |
 |---|---|---|
-| `APP_NAME` | Finance Agent | product name, one place |
+| `APP_NAME` | anx-money-buddy | product name, one place |
 | `DEPLOY_MODE` | local | `hosted` = per-visitor in-memory sessions, Gmail off |
 | `LLM_PROVIDER` | fake | `openai_compat` for OpenRouter / Groq / Cerebras / any OpenAI-compatible API |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | | provider + model are config only |
@@ -100,8 +100,8 @@ Ingest, passwords and the report are never MCP tools. `sync_gmail_statements` ex
 ### Docker
 
 ```powershell
-docker build -t finance-agent .
-docker run -p 8000:8000 -e BASIC_AUTH_USER=judge -e BASIC_AUTH_PASSWORD=change-me finance-agent
+docker build -t anx-money-buddy .
+docker run -p 8000:8000 -e BASIC_AUTH_USER=judge -e BASIC_AUTH_PASSWORD=change-me anx-money-buddy
 ```
 
 ## Privacy limits (honest list)
