@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartCard, type ChartSpec } from '@/components/ChartCard'
 import { GuardBanner } from '@/components/GuardBanner'
 import { LlmSawPanel } from '@/components/LlmSawPanel'
+import { PlanLine } from '@/components/PlanLine'
 import { Markdown } from '@/components/Markdown'
 import type { ChatResult } from '@/lib/api'
 
@@ -25,6 +26,7 @@ export function AgentOverview({ result, loading, error, onAsk }: {
     <Card className="border-primary/30">
       <CardHeader><CardTitle className="flex items-center gap-2"><Sparkles className="size-4 text-primary" />AI overview</CardTitle></CardHeader>
       <CardContent className="space-y-3">
+        <PlanLine plan={result.plan} />
         <Markdown text={result.answer} />
         {result.charts.length > 0 && <div className="grid gap-3 lg:grid-cols-2">{result.charts.map((c, i) => <ChartCard key={i} spec={c as ChartSpec} />)}</div>}
         {result.suggestions.length > 0 && (

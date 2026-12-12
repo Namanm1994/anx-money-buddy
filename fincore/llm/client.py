@@ -145,6 +145,8 @@ class GuardedLLM:
         out = {"content": resp.content, "tool_calls": [tc.__dict__ for tc in resp.tool_calls]}
         brief = (f"→ {len(resp.tool_calls)} tool call(s): " + ", ".join(tc.name for tc in resp.tool_calls)) \
             if resp.tool_calls else f"→ answer ({len(resp.content or '')} chars)"
+        if resp.tool_calls and (resp.content or "").lstrip().upper().startswith("PLAN:"):
+            brief += f" · {resp.content.strip().splitlines()[0][:120]}"
         self.trace.append(TraceEntry("sent", f"{_summary(outbound)} {brief}", request=outbound, response=out,
                                      ms=int((time.monotonic() - t0) * 1000), model=self.model))
         return resp

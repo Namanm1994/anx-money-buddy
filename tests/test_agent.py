@@ -148,3 +148,33 @@ def test_overview_turn(sample_store, settings):
     assert 1 <= len(res.charts) <= 2 and len(res.suggestions) == 3
     assert "Suggested questions" not in res.answer
     assert res.counts["rounds"] <= 3 and res.counts["tool_calls"] <= 8
+
+
+# ---------------------------------------------------------------- D24: plan folded into the first LLM call
+def test_plan_comes_from_first_call_without_extra_calls(sample_store, settings):
+    res = run_chat_turn(sample_store, FakeLLM(), "Which subscriptions overlap?", settings)
+    assert res.status == "ok" and res.plan.startswith("check coverage")
+    assert res.counts["llm_calls"] <= settings.chat_max_llm_calls
+    assert "PLAN:" in res.trace[0]["summary"]  # visible in "What the LLM saw"
+    assert "PLAN" not in res.answer
+
+
+def test_plan_with_numbers_is_dropped(sample_store, settings, scripted):
+    llm = scripted([LLMResponse("PLAN: spend 5000 less → check", [ToolCall("a", "list_data_coverage", {})]),
+                    LLMResponse("Done.")])
+    res = run_chat_turn(sample_store, llm, "how am I doing?", settings)
+    assert res.plan == "" and res.status == "ok"
+
+
+def test_plan_counts_toward_caps_and_is_not_repeated(sample_store, settings, scripted):
+    llm = scripted([LLMResponse("PLAN: check coverage → answer", [ToolCall("a", "list_data_coverage", {})]),
+                    LLMResponse("PLAN: something else\nYou have data.")])
+    res = run_chat_turn(sample_store, llm, "what data do I have?", settings)
+    assert res.plan == "check coverage → answer" and res.answer == "You have data."
+    assert res.counts["llm_calls"] == 2
+
+
+def test_plan_goes_through_the_guard(sample_store, settings, scripted):
+    llm = scripted([LLMResponse("PLAN: look up ABCPV1234K", [ToolCall("a", "list_data_coverage", {})])])
+    res = run_chat_turn(sample_store, llm, "hi", settings, own_names=["Asha Verma"])
+    assert res.status == "blocked"  # the plan is part of the next outbound payload and is scanned

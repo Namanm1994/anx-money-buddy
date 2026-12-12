@@ -35,6 +35,8 @@ MCP clients ──/mcp──────┘   parse → categorise →  └─�
   It runs one overview turn after ingest (summary, charts, three suggested questions). `render_chart` takes fact ids
   from the current turn, so charts can only show exact computed values. The static dashboard is the instant home
   and the fallback.
+- **Plan (D24):** the first LLM call of each turn also writes a one-line plan (words only, no numbers) next to
+  its first tool calls; no extra call. It shows as "Plan:" above the answer and in "What the LLM saw".
 - **Chat caps:** 3 tool rounds, 8 tool calls, 6 LLM calls, 45 s. Facts are per turn. The overview turn counts too.
 - **Categorise fallback (D6):** rules first; leftover unique merchant names (redacted, digits and person tokens
   removed) go to the LLM in one batched, guarded call; answers are cached as rules and marked AI-suggested.

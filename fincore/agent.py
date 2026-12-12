@@ -32,6 +32,10 @@ SYSTEM_PROMPT = """You are a careful personal-finance assistant. You answer ques
 bank and card statements using ONLY the tools provided.
 
 Rules:
+- Plan first (D24): in your FIRST reply of a turn, write one line starting with "PLAN:" that lists one to
+  three steps in words, for example "PLAN: check coverage → compare the two months → drill into the top
+  category", and request your first tool calls in the same reply (several at once is fine). No numbers in
+  the plan. Don't re-plan later; just follow it.
 - If you don't know which months exist, call list_data_coverage first.
 - Never do arithmetic. Every number you mention must come from a tool result of this turn.
 - Never type digits for amounts, percentages, counts or dates. Cite each number ONLY as its placeholder,
@@ -59,6 +63,7 @@ class ChatResult:
     counts: dict = field(default_factory=dict)
     charts: list[dict] = field(default_factory=list)
     suggestions: list[str] = field(default_factory=list)
+    plan: str = ""  # D24: the 1-3 step plan from the first LLM call (shown above the answer)
     model: str = ""  # provider route + model name shown in "What the LLM saw" (never keys)
 
     def to_dict(self) -> dict:
@@ -74,6 +79,26 @@ def _compact(obj: Any, max_rows: int) -> Any:
     if isinstance(obj, list):
         return [_compact(v, max_rows) for v in obj[:max_rows]]
     return obj
+
+
+_PLAN_RE = re.compile(r"PLAN:\s*(.+)", re.I)
+_DIGITS = re.compile(r"\d+")
+
+
+def extract_plan(content: str | None, question: str) -> str:
+    """D24: the plan line from the first reply. Dropped (not retried) if it carries numbers that are not
+    quoted from the question, so the plan can never introduce an unchecked figure."""
+    m = _PLAN_RE.search(content or "")
+    if not m:
+        return ""
+    plan = m.group(1).strip().splitlines()[0][:240]
+    if any(d not in question for d in _DIGITS.findall(plan)):
+        return ""
+    return plan
+
+
+def strip_plan(content: str | None) -> str:
+    return _PLAN_RE.sub("", content or "", count=1).strip()
 
 
 def _mcp_schemas(tools: list[Any]) -> list[dict]:
@@ -135,6 +160,7 @@ async def _turn(store: Store, client: LLMClient, question: str, settings: Settin
     deadline = t0 + settings.chat_max_seconds
     tool_calls = 0
     rounds = 0
+    plan = ""
     messages: list[dict] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": question, "_origin": "user"},
@@ -155,7 +181,8 @@ async def _turn(store: Store, client: LLMClient, question: str, settings: Settin
             model = llm.model
         except LLMError:
             model = "unavailable"
-        return ChatResult(answer=store.token_map.reveal(answer), status=status, model=model, notice=notice, steps=steps,
+        return ChatResult(answer=store.token_map.reveal(answer), status=status, model=model,
+                          plan=store.token_map.reveal(plan), notice=notice, steps=steps,
                           trace=[e.to_dict() for e in llm.trace], facts_used=used_facts, blocked=blocked,
                           counts={"rounds": rounds, "tool_calls": tool_calls, "llm_calls": llm.calls,
                                   "seconds": round(time.monotonic() - t0, 2)},
@@ -168,6 +195,8 @@ async def _turn(store: Store, client: LLMClient, question: str, settings: Settin
             while True:
                 allow_tools = rounds < settings.chat_max_rounds
                 resp = call(schemas if allow_tools else None)
+                if llm.calls == 1:
+                    plan = extract_plan(resp.content, question)
                 if resp.tool_calls and allow_tools:
                     rounds += 1
                     if tool_calls + len(resp.tool_calls) > settings.chat_max_tool_calls:
@@ -203,7 +232,7 @@ async def _turn(store: Store, client: LLMClient, question: str, settings: Settin
                         messages.append({"role": "tool", "tool_call_id": tc.id, "content": content})
                     continue
 
-                v = validate(resp.content or "", facts, question)
+                v = validate(strip_plan(resp.content), facts, question)
                 if v.ok:
                     return result(v.text, "ok", used=v.used_facts)
                 if llm.calls >= settings.chat_max_llm_calls:
@@ -213,7 +242,7 @@ async def _turn(store: Store, client: LLMClient, question: str, settings: Settin
                                  "Your answer broke the number rules: " + "; ".join(v.errors[:5]) +
                                  ". Rewrite it. Cite every number only as a {fN} placeholder from the tool results above."})
                 retry = call(None)
-                v2 = validate(retry.content or "", facts, question)
+                v2 = validate(strip_plan(retry.content), facts, question)
                 if v2.ok:
                     return result(v2.text, "ok", used=v2.used_facts)
                 break

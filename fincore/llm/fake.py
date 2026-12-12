@@ -232,6 +232,21 @@ _CATEGORY_HINTS = [("Fees & Charges", ("SURCHARGE", "FEE", "CHARGE", "PENALTY"))
                    ("Transport", ("METRO", "CAB", "TAXI", "PARKING"))]
 
 
+def _plan_line(q: str) -> str:
+    """D24: the fake brain's one-line plan (words only, no numbers)."""
+    if "overview" in q:
+        step = "summarise cash flow and spending → chart the months"
+    elif "subscription" in q or "overlap" in q:
+        step = "find recurring payments → group overlaps"
+    elif "jump" in q or "compare" in q:
+        step = "compare that month with the one before → drill into the biggest mover"
+    elif "leak" in q or "save" in q:
+        step = "check fees, subscriptions and the biggest categories → rank savings"
+    else:
+        step = "pick the tool that answers it → explain"
+    return f"check coverage → {step}"
+
+
 def _guess_category(name: str) -> str:
     up = name.upper()
     return next((cat for cat, words in _CATEGORY_HINTS if any(w in up for w in words)), "unknown")
@@ -252,7 +267,7 @@ class FakeLLM:
         results = _tool_results(messages)
         n_calls = sum(len(m.get("tool_calls") or []) for m in messages)
         if tools and "list_data_coverage" not in results and n_calls == 0:
-            return LLMResponse(None, [ToolCall("call_1", "list_data_coverage", {})])
+            return LLMResponse("PLAN: " + _plan_line(q), [ToolCall("call_1", "list_data_coverage", {})])
         if tools and len(results) == 1 and "list_data_coverage" in results:
             plan = _plan(q, results["list_data_coverage"])
             return LLMResponse(None, [ToolCall(f"call_{i + 2}", name, args) for i, (name, args) in enumerate(plan)])

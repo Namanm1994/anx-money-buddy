@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { GuardBanner } from '@/components/GuardBanner'
 import { LlmSawPanel } from '@/components/LlmSawPanel'
+import { PlanLine } from '@/components/PlanLine'
 import { Markdown } from '@/components/Markdown'
 import { ChartCard, type ChartSpec } from '@/components/ChartCard'
 import { api, type ChatResult } from '@/lib/api'
@@ -50,6 +51,7 @@ export function Chat({ initial, onConsumed }: { initial?: string; onConsumed?: (
             <Card>
               <CardContent className="space-y-3 pt-4">
                 <GuardBanner blocked={t.r.blocked} />
+                {!t.r.blocked && <PlanLine plan={t.r.plan} />}
                 {!t.r.blocked && <Markdown text={t.r.answer} />}
                 {t.r.charts?.length > 0 && <div className="grid gap-3 md:grid-cols-2">{t.r.charts.map((c, j) => <ChartCard key={j} spec={c as ChartSpec} />)}</div>}
                 {t.r.notice && !t.r.blocked && <p className="text-xs text-warning">{t.r.notice}</p>}

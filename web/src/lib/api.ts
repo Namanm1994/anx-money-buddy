@@ -27,7 +27,7 @@ export type ChatResult = {
   answer: string; status: string; notice: string; steps: { round: number; tool: string; args: object; ok: boolean; error?: string }[]
   trace: TraceEntry[]; facts_used: { id: string; label: string; display: string }[]; blocked: Blocked
   counts: { rounds?: number; tool_calls?: number; llm_calls?: number; seconds?: number }
-  charts: unknown[]; suggestions: string[]; model?: string
+  charts: unknown[]; suggestions: string[]; model?: string; plan?: string
 }
 
 export type Opportunity = { title: string; kind: string; detail: string; yearly_saving: Fact | null }
