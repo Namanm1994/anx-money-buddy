@@ -26,6 +26,10 @@ MAX_BATCH = 40
 ALLOWED = [c for c in CATEGORIES if c not in ("Income", "Transfers", "Transfer to person", "Uncategorised")]
 _RAIL_WORDS = {"UPI", "POS", "NEFT", "IMPS", "RTGS", "ECOM", "TXN", "REF", "PURCHASE", "DR", "CR", "VPS", "ACH",
                "NACH", "INB", "MMT", "BIL", "ONL", "PAYMENT", "TO", "BY", "AT", "IN", "INR", "RS"}
+# UPI handle words (the part after @) carry no merchant meaning
+_HANDLE_WORDS = {"YBL", "IBL", "AXL", "PAYTM", "OKAXIS", "OKHDFCBANK", "OKICICI", "OKSBI", "OKBIZAXIS", "OKBIZICICI",
+                 "HDFCBANK", "ICICI", "AXISBANK", "SBI", "UPI", "APL", "FBPE", "PTHDFC", "PTYES", "PTAXIS", "PTSBI",
+                 "YESBANKLTD", "IKWIK", "KOTAK", "ORDER", "NA"}
 _PERSON_TOKEN = re.compile(r"\[(?:PERSON|NAME)_\d+\]")
 
 SYSTEM = """MODE: CATEGORIZE
@@ -40,7 +44,11 @@ def merchant_key(description: str) -> str | None:
     if _PERSON_TOKEN.search(description):
         return None
     text = TOKEN_RE.sub(" ", description.upper())
-    words = [w for w in re.split(r"[^A-Z&]+", text) if len(w) > 1 and w not in _RAIL_WORDS]
+    words: list[str] = []
+    for w in re.split(r"[^A-Z&]+", text):
+        if len(w) <= 1 or w in _RAIL_WORDS or w in _HANDLE_WORDS or set(w) == {"X"} or w in words:
+            continue  # rail words, UPI handles, card masks like XXXX, repeats
+        words.append(w)
     if not words:
         return None
     return " ".join(words[:4])

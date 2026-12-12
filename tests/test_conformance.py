@@ -223,16 +223,19 @@ def test_names_revealed_locally_but_llm_sees_tokens(store, settings, scripted):
 
 # ---------------------------------------------------------------- D6: categorise fallback
 def test_d6_unique_unknown_merchants_asked_once_and_cached(store, scripted):
-    rows = [(2, "POS 4411 BLUE LOTUS CAFE BLR", "250"), (9, "POS 4411 BLUE LOTUS CAFE BLR", "250"),
-            (12, "IMPS-RAVI KUMAR-LOAN", "250"), (15, "ZXQ HOLDINGS 99812", "250")]
+    rows = [(2, "POS 4411 BLUE LOTUS BLR", "250"), (9, "POS 4411 BLUE LOTUS BLR", "250"),
+            (12, "IMPS-RAVI KUMAR-LOAN", "250"), (15, "ZXQ HOLDINGS 99812", "250"),
+            (16, "POS 4411 GREEN LEAF CAFE BLR", "90")]  # shop word: categorised in code, never asked
     ingest_statement(store, _stmt("f2", "CARD_1", AccountKind.CARD, rows), Profile())
-    llm = scripted([LLMResponse(json.dumps({"BLUE LOTUS CAFE BLR": "Food & Dining", "ZXQ HOLDINGS": "unknown"}))])
+    llm = scripted([LLMResponse(json.dumps({"BLUE LOTUS BLR": "Food & Dining", "ZXQ HOLDINGS": "unknown"}))])
     res = categorize_unknown(store, llm)
     assert res.asked == 2 and res.updated == 2
     sent = json.dumps(llm.requests[0]["messages"])
     assert "RAVI" not in sent.upper() and "4411" not in sent  # persons and digits never sent
     cats = {t.description: (t.category, t.category_source) for t in store.transactions()}
     assert ("Food & Dining", "ai_suggested") in cats.values()
+    assert cats["POS 4411 GREEN LEAF CAFE BLR"] == ("Food & Dining", "rule")
+    assert "GREEN LEAF" not in sent
     again = categorize_unknown(store, scripted([]))  # cached: no second LLM call (ScriptedLLM would raise)
     assert again.asked == 0
     assert merchant_key("IMPS-[PERSON_1]-LOAN") is None

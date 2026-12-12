@@ -6,7 +6,9 @@ Order inside `classify`:
  3. refunds / reversals (paired later in `pair_refunds_and_reversals`)
  4. investments (SIP / mutual fund)
  5. merchant map (explicit keys; fees and GST checked first)
- 6. person-to-person UPI -> "Transfer to person"
+ 6. business payees (shop words like STORE / CAFE / CLINIC, merchant QR VPAs): keep the business name,
+    category from the shop word when it is clear, else Uncategorised (the LLM fallback then sees the name)
+ 7. person-to-person UPI -> "Transfer to person" (only when nothing above says it is a business)
 """
 from __future__ import annotations
 
@@ -35,6 +37,115 @@ MERCHANT_RULES: list[MerchantRule] = [
     MerchantRule("FUEL SURCHARGE", "Fuel surcharge", "Fees & Charges"),
     MerchantRule("ATM WDL", "ATM withdrawal", "Cash"),
     MerchantRule("CASH WITHDRAWAL", "ATM withdrawal", "Cash"),
+    # --- added 2026-12-12: common Indian merchants (specific keys only; no bare brand-family words)
+    MerchantRule("DOMINOS", "Domino's", "Food & Dining"),
+    MerchantRule("DOMINO'S", "Domino's", "Food & Dining"),
+    MerchantRule("PIZZA HUT", "Pizza Hut", "Food & Dining"),
+    MerchantRule("MCDONALD", "McDonald's", "Food & Dining"),
+    MerchantRule("KFC", "KFC", "Food & Dining"),
+    MerchantRule("BURGER KING", "Burger King", "Food & Dining"),
+    MerchantRule("STARBUCKS", "Starbucks", "Food & Dining"),
+    MerchantRule("CHAAYOS", "Chaayos", "Food & Dining"),
+    MerchantRule("HALDIRAM", "Haldiram's", "Food & Dining"),
+    MerchantRule("BARBEQUE NATION", "Barbeque Nation", "Food & Dining"),
+    MerchantRule("EATSURE", "EatSure", "Food & Dining"),
+    MerchantRule("JIOMART", "JioMart", "Groceries"),
+    MerchantRule("RELIANCE SMART", "Reliance Smart", "Groceries"),
+    MerchantRule("RELIANCE FRESH", "Reliance Fresh", "Groceries"),
+    MerchantRule("MORE RETAIL", "More", "Groceries"),
+    MerchantRule("SPENCERS", "Spencer's", "Groceries"),
+    MerchantRule("NATURES BASKET", "Nature's Basket", "Groceries"),
+    MerchantRule("STAR BAZAAR", "Star Bazaar", "Groceries"),
+    MerchantRule("COUNTRY DELIGHT", "Country Delight", "Groceries"),
+    MerchantRule("MILKBASKET", "Milkbasket", "Groceries"),
+    MerchantRule("LICIOUS", "Licious", "Groceries"),
+    MerchantRule("RELIANCE DIGITAL", "Reliance Digital", "Shopping"),
+    MerchantRule("NYKAA", "Nykaa", "Shopping"),
+    MerchantRule("MEESHO", "Meesho", "Shopping"),
+    MerchantRule("TATA CLIQ", "Tata CLiQ", "Shopping"),
+    MerchantRule("CROMA", "Croma", "Shopping"),
+    MerchantRule("DECATHLON", "Decathlon", "Shopping"),
+    MerchantRule("IKEA", "IKEA", "Shopping"),
+    MerchantRule("LENSKART", "Lenskart", "Shopping"),
+    MerchantRule("PEPPERFRY", "Pepperfry", "Shopping"),
+    MerchantRule("FIRSTCRY", "FirstCry", "Shopping"),
+    MerchantRule("SHOPPERS STOP", "Shoppers Stop", "Shopping"),
+    MerchantRule("WESTSIDE", "Westside", "Shopping"),
+    MerchantRule("UNIQLO", "Uniqlo", "Shopping"),
+    MerchantRule("TANISHQ", "Tanishq", "Shopping"),
+    MerchantRule("TATA 1MG", "Tata 1mg", "Health"),
+    MerchantRule("1MG", "Tata 1mg", "Health"),
+    MerchantRule("NETMEDS", "Netmeds", "Health"),
+    MerchantRule("MEDPLUS", "MedPlus", "Health"),
+    MerchantRule("PRACTO", "Practo", "Health"),
+    MerchantRule("THYROCARE", "Thyrocare", "Health"),
+    MerchantRule("DR LAL PATH", "Dr Lal PathLabs", "Health"),
+    MerchantRule("METROPOLIS", "Metropolis", "Health"),
+    MerchantRule("NAMMA YATRI", "Namma Yatri", "Transport"),
+    MerchantRule("BLUSMART", "BluSmart", "Transport"),
+    MerchantRule("FASTAG", "FASTag", "Transport"),
+    MerchantRule("DMRC", "Delhi Metro", "Transport"),
+    MerchantRule("BMRCL", "Namma Metro", "Transport"),
+    MerchantRule("METRO RAIL", "Metro", "Transport"),
+    MerchantRule("REDBUS", "redBus", "Travel"),
+    MerchantRule("GOIBIBO", "Goibibo", "Travel"),
+    MerchantRule("CLEARTRIP", "Cleartrip", "Travel"),
+    MerchantRule("EASEMYTRIP", "EaseMyTrip", "Travel"),
+    MerchantRule("YATRA", "Yatra", "Travel"),
+    MerchantRule("AIR INDIA", "Air India", "Travel"),
+    MerchantRule("AKASA", "Akasa Air", "Travel"),
+    MerchantRule("SPICEJET", "SpiceJet", "Travel"),
+    MerchantRule("OYO", "OYO", "Travel"),
+    MerchantRule("AIRBNB", "Airbnb", "Travel"),
+    MerchantRule("AGODA", "Agoda", "Travel"),
+    MerchantRule("BOOKING.COM", "Booking.com", "Travel"),
+    MerchantRule("BHARAT PETROLEUM", "BPCL", "Fuel"),
+    MerchantRule("HINDUSTAN PETROLEUM", "HPCL", "Fuel"),
+    MerchantRule("IOCL", "Indian Oil", "Fuel"),
+    MerchantRule("NAYARA", "Nayara", "Fuel"),
+    MerchantRule("SHELL", "Shell", "Fuel"),
+    MerchantRule("VODAFONE", "Vi", "Utilities"),
+    MerchantRule("BSNL", "BSNL", "Utilities"),
+    MerchantRule("ACT FIBERNET", "ACT Fibernet", "Utilities"),
+    MerchantRule("TATA PLAY", "Tata Play", "Utilities"),
+    MerchantRule("DISH TV", "Dish TV", "Utilities"),
+    MerchantRule("TATA POWER", "Tata Power", "Utilities"),
+    MerchantRule("ADANI ELECTRICITY", "Adani Electricity", "Utilities"),
+    MerchantRule("MSEDCL", "Electricity", "Utilities"),
+    MerchantRule("TNEB", "Electricity", "Utilities"),
+    MerchantRule("BSES", "Electricity", "Utilities"),
+    MerchantRule("MAHANAGAR GAS", "Mahanagar Gas", "Utilities"),
+    MerchantRule("INDANE", "Indane Gas", "Utilities"),
+    MerchantRule("HP GAS", "HP Gas", "Utilities"),
+    MerchantRule("BHARAT GAS", "Bharat Gas", "Utilities"),
+    MerchantRule("SONYLIV", "SonyLIV", "Subscriptions"),
+    MerchantRule("ZEE5", "ZEE5", "Subscriptions"),
+    MerchantRule("AUDIBLE", "Audible", "Subscriptions"),
+    MerchantRule("MICROSOFT", "Microsoft", "Subscriptions"),
+    MerchantRule("ADOBE", "Adobe", "Subscriptions"),
+    MerchantRule("OPENAI", "OpenAI", "Subscriptions"),
+    MerchantRule("LINKEDIN", "LinkedIn", "Subscriptions"),
+    MerchantRule("HDFC ERGO", "HDFC ERGO", "Insurance"),
+    MerchantRule("HDFC LIFE", "HDFC Life", "Insurance"),
+    MerchantRule("ICICI LOMBARD", "ICICI Lombard", "Insurance"),
+    MerchantRule("ICICI PRU", "ICICI Prudential Life", "Insurance"),
+    MerchantRule("STAR HEALTH", "Star Health", "Insurance"),
+    MerchantRule("NIVA BUPA", "Niva Bupa", "Insurance"),
+    MerchantRule("POLICYBAZAAR", "Policybazaar", "Insurance"),
+    MerchantRule("ACKO", "Acko", "Insurance"),
+    MerchantRule("MAX LIFE", "Max Life", "Insurance"),
+    MerchantRule("TATA AIA", "Tata AIA", "Insurance"),
+    MerchantRule("SBI LIFE", "SBI Life", "Insurance"),
+    MerchantRule("BAJAJ ALLIANZ", "Bajaj Allianz", "Insurance"),
+    MerchantRule("BAJAJ FINSERV", "Bajaj Finserv", "EMI & Loans"),
+    MerchantRule("BAJAJ FINANCE", "Bajaj Finance", "EMI & Loans"),
+    MerchantRule("INOX", "INOX", "Entertainment"),
+    MerchantRule("CINEPOLIS", "Cinepolis", "Entertainment"),
+    MerchantRule("BYJU", "BYJU'S", "Education"),
+    MerchantRule("UNACADEMY", "Unacademy", "Education"),
+    MerchantRule("UPGRAD", "upGrad", "Education"),
+    MerchantRule("SIMPLILEARN", "Simplilearn", "Education"),
+    MerchantRule("VEDANTU", "Vedantu", "Education"),
     MerchantRule("AMAZON WEB SERVICES", "AWS", "Subscriptions"),
     MerchantRule("AMAZON PRIME", "Amazon Prime", "Subscriptions"),
     MerchantRule("PRIMEVIDEO", "Amazon Prime", "Subscriptions"),
@@ -127,6 +238,75 @@ def match_merchant(text: str) -> MerchantRule | None:
     return None
 
 
+# ---------------------------------------------------------------- business vs person (added 2026-12-12)
+# Shop words in a payee name. First match wins, so specific phrases come before generic ones.
+# Category None = "a business, but the word does not say what kind": left Uncategorised for the LLM fallback.
+_BUSINESS_WORDS: list[tuple[str, str | None]] = [
+    (r"GENERAL\s+STORES?|KIRANA|PROVISIONS?|SUPER\s?MARKET|HYPER\s?MARKET|GROCER(Y|IES|S)|DAIRY|MILK\s+(CENTRE|CENTER|BOOTH)|"
+     r"VEGETABLES?|FRUITS?|BHANDAR|SUPER\s+BAZAAR|MART", "Groceries"),
+    (r"CAFE|CAFFE|COFFEE|RESTAURANTS?|RESTRO|DHABA|TIFFINS?|BAKERY|BAKERS|SWEETS?|MITHAI|KITCHEN|FOODS?|BIRYANI|PIZZA|"
+     r"BURGERS?|CANTEEN|JUICE|CHAI|TEA\s+(STALL|POINT|HOUSE)|MESS|CATERERS?|ICE\s?CREAM|BAR|PUB|LOUNGE|HOTEL|EATERY|"
+     r"DINER|CHINESE|DOSA|IDLI|CHAAT", "Food & Dining"),
+    (r"CLINIC|HOSPITALS?|PHARMACY|PHARMA|MEDICALS?|MEDICOS|MEDICINES?|CHEMISTS?|DRUG\s?STORE|DIAGNOSTICS?|PATHOLOGY|"
+     r"PATH\s?LABS?|DENTAL|DENTIST|HEALTH\s?CARE|NURSING\s+HOME|OPTICALS?|OPTICIANS?|GYM|FITNESS|PHYSIO\w*", "Health"),
+    (r"FUELS?|PETROL(EUM)?|FILLING\s+STATION|SERVICE\s+STATION|CNG", "Fuel"),
+    (r"TRAVELS|TOURS?|HOLIDAYS|RESORTS?|HOMESTAY|LODGE|GUEST\s+HOUSE", "Travel"),
+    (r"TAXI|CABS?|PARKING|TOLL", "Transport"),
+    (r"SCHOOL|COLLEGE|ACADEMY|INSTITUTE|CLASSES|TUITIONS?|COACHING|UNIVERSITY", "Education"),
+    (r"CINEMAS?|MULTIPLEX|GAMING", "Entertainment"),
+    (r"FASHIONS?|GARMENTS?|CLOTH(ING|ES)?|TEXTILES?|FOOTWEAR|SHOES|ELECTRONICS|MOBILES?|BOUTIQUE|JEWELL?ERS?|"
+     r"JEWELL?ERY|HARDWARE|FURNITURE|STATIONERY|BOOK\s?(STORE|SHOP|DEPOT)|SPORTS|TOYS|GIFTS?|HANDLOOM", "Shopping"),
+    (r"GAS\s+AGENCY|TELECOM|INTERNET|CABLE", "Utilities"),
+    (r"STORES?|SHOPS?|TRADERS|TRADING|ENTERPRISES?|AGENC(Y|IES)|CENTRE|CENTER|SERVICES|SOLUTIONS|INDUSTRIES|"
+     r"CORPORATION|CORP|COMPANY|PVT|PRIVATE|LTD|LIMITED|LLP|INC|MOTORS|AUTO(MOBILES)?|WORKS|EMPORIUM|DEPOT|BAZAAR|"
+     r"MALL|OUTLET|RETAIL|SALON|PARLOU?R|SPA|STUDIO|LAUNDRY|DRY\s?CLEAN\w*|TAILORS?|TECHNOLOGIES|SYSTEMS|"
+     r"INTERNATIONAL|ASSOCIATES|&\s*CO|AND\s+SONS|& SONS", None),
+]
+_BUSINESS_RES = [(re.compile(rf"(?<![A-Z])(?:{p})(?![A-Z])"), cat) for p, cat in _BUSINESS_WORDS]
+_DOCTOR = re.compile(r"^(DR\.?|DOCTOR)\s+[A-Z]")
+# Merchant VPAs from QR / payment-gateway handles (Paytm QR, PhonePe merchant, BharatPe, Razorpay, GPay for
+# Business, POS terminals). A personal VPA (name or phone number) matches none of these.
+_MERCHANT_VPA_RES = [re.compile(p, re.I) for p in (
+    r"^paytmqr", r"^paytm[-.]\d", r"^bharatpe", r"@fbpe$", r"^q\d{5,}@ybl$", r"\.rzp@", r"^rzp", r"@rzp",
+    r"^gpay-\d", r"@okbiz", r"^mab\.", r"^(pos|mswipe|pinelabs|ezetap|razorpay|cashfree|payu|billdesk|ccavenue|juspay)",
+    r"^merchant", r"@pthdfc$", r"@yesbankltd$",
+)]
+
+
+def business_hint(name: str, vpa: str = "") -> tuple[bool, str | None]:
+    """(is_business, category or None). A shop word in the name, a doctor's title, or a merchant QR VPA
+    means a business. Unsure -> (False, None): the caller treats it as a person (privacy wins ties)."""
+    upper = " ".join((name or "").upper().split())
+    for pattern, cat in _BUSINESS_RES:
+        if pattern.search(upper):
+            return True, cat
+    if _DOCTOR.match(upper):
+        return True, "Health"
+    if vpa and any(p.search(vpa.strip()) for p in _MERCHANT_VPA_RES):
+        return True, None
+    return False, None
+
+
+def is_merchant_vpa_pattern(vpa: str) -> bool:
+    return bool(vpa) and (is_merchant_vpa(vpa) or any(p.search(vpa.strip()) for p in _MERCHANT_VPA_RES))
+
+
+def _payee_label(name: str) -> str:
+    return " ".join(w.capitalize() for w in name.split()) or name
+
+
+_BANK_TRANSFER = re.compile(r"^\s*(NEFT|IMPS|RTGS)\b", re.I)
+_RAIL_PREFIX = re.compile(r"^(POS|ECOM|NEFT|IMPS|RTGS|ACH|NACH|INB|MMT|BIL|ONL|VPS|TXN)\b[\s/:-]*", re.I)
+_REF_CHUNK = re.compile(r"\b[A-Z]*\d[\w]*\b|X{3,}\d*|\*{2,}\d*", re.I)
+
+
+def _counterparty_text(desc: str) -> str:
+    """Non-UPI description -> the name part: rail prefix, refs, card masks and digits dropped."""
+    text = _RAIL_PREFIX.sub("", desc.strip())
+    text = _REF_CHUNK.sub(" ", text)
+    return " ".join(re.split(r"[-/:]+", text)).strip()
+
+
 def card_last4_in(text: str) -> str | None:
     m = _CARD_LAST4.search(text.upper())
     return m.group(1) if m else None
@@ -169,10 +349,24 @@ def classify(txn: Transaction) -> Transaction:
         note = (upi.get("note") or "").upper()
         if "RENT" in note:
             return set_(TxnKind.SPEND, "Rent", "Rent")
+        biz, cat = business_hint(upi["payee"], upi["vpa"])
+        if biz:
+            label = _payee_label(upi["payee"]) if upi["payee"] else None
+            if cat:
+                return set_(TxnKind.SPEND, cat, label)
+            txn.category_source = "default"
+            return set_(TxnKind.SPEND, "Uncategorised", label)  # the LLM fallback sees the business name
         if _PERSONISH.match(upi["payee"]):
             return set_(TxnKind.SPEND, "Transfer to person", None)
     if rule:
         return set_(TxnKind.SPEND, rule.category, rule.merchant)
+    if not upi:
+        name = _counterparty_text(txn.description)
+        biz, cat = business_hint(name)
+        if biz and cat:
+            return set_(TxnKind.SPEND, cat, _payee_label(name))
+        if not biz and _BANK_TRANSFER.match(txn.description) and _PERSONISH.match(name):
+            return set_(TxnKind.SPEND, "Transfer to person", None)
     txn.category_source = "default"
     return set_(TxnKind.SPEND, "Uncategorised", None)
 
