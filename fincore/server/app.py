@@ -19,11 +19,11 @@ from fincore.agent import run_chat_turn, run_overview_turn
 from fincore.config import Settings, get_settings
 from fincore.facts import FactSheet
 from fincore.llm.client import make_client, LLMError
-from fincore.pipeline import IngestResult, _safe_error, ingest_statement
 from fincore.profile import Profile, load_profile
 from fincore.report import generate_savings_report
 from fincore.sample_data import SAMPLE_PROFILE, load_sample
-from fincore.sandbox import SandboxUnavailable, make_sandbox
+from fincore.ingest_gate import ingest_pdf
+from fincore.sandbox import make_sandbox
 from fincore.server.mcp_server import build_mcp
 from fincore.server.ratelimit import RateLimited, RateLimiter
 from fincore.server.sessions import Session, SessionManager
@@ -125,22 +125,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if s.label == "sample":
             s.store.clear()
             s.profile = Profile() if settings.is_hosted else load_profile(settings.profile_path)
-        try:
-            sandbox = make_sandbox(settings)
-        except SandboxUnavailable as exc:
-            raise HTTPException(503, str(exc)) from exc
+        sandbox = make_sandbox(settings)
         out = []
         limit = settings.max_upload_mb * 1024 * 1024
         for f in files[:24]:
             data = await f.read(limit + 1)
             try:
-                if len(data) > limit:
-                    raise ValueError(f"file larger than {settings.max_upload_mb} MB")
-                stmt = sandbox.parse(f.filename or "upload", data, s.profile)
-                stmt.source = "upload"
-                res = ingest_statement(s.store, stmt, s.profile)
-            except Exception as exc:  # noqa: BLE001
-                res = IngestResult(file_id="", status="error", error=_safe_error(exc))
+                res = ingest_pdf(s.store, f.filename or "upload", data, s.profile, sandbox, settings)  # D20 gate
             finally:
                 del data  # raw file dropped right after parse (P7)
                 await f.close()
@@ -213,7 +204,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from fincore import gmail
         try:
             service = gmail.get_service(settings.gmail_credentials_path, settings.gmail_token_path)
-            out = gmail.sync(service, s.store, s.profile, make_sandbox(settings),
+            out = gmail.sync(service, s.store, s.profile, make_sandbox(settings), settings,
                              date.today() - timedelta(days=body.since_days), body.dry_run, body.confirm_ids)
         except gmail.GmailNotConfigured as exc:
             raise HTTPException(409, str(exc)) from exc

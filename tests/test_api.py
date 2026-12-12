@@ -18,7 +18,8 @@ def hosted(tmp_path):
 
 @pytest.fixture
 def local(tmp_path):
-    s = Settings(_env_file=None, deploy_mode="local", data_dir=tmp_path, profile_path=tmp_path / "none.toml")
+    s = Settings(_env_file=None, deploy_mode="local", data_dir=tmp_path, profile_path=tmp_path / "none.toml",
+                 parse_sandbox="local_subprocess")
     with TestClient(create_app(s)) as c:
         yield c
 
@@ -87,3 +88,11 @@ def test_overview_endpoint(local):
     local.post("/api/sample")
     r = local.post("/api/overview").json()
     assert r["status"] == "ok" and r["charts"] and len(r["suggestions"]) == 3
+
+
+def test_upload_without_sandbox_config_reports_clearly(tmp_path):
+    s = Settings(_env_file=None, data_dir=tmp_path, profile_path=tmp_path / "none.toml")
+    with TestClient(create_app(s)) as c:
+        name, text = generate()[1]
+        r = c.post("/api/upload", files=[("files", (name, text.encode(), "text/plain"))]).json()
+        assert r["results"][0]["status"] == "error" and "not configured" in r["results"][0]["error"]

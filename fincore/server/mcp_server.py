@@ -109,7 +109,7 @@ def build_mcp(settings: Settings, session_provider: Callable[[], Session], local
                 from fincore.sandbox import make_sandbox
                 s = session_provider()
                 service = gmail.get_service(settings.gmail_credentials_path, settings.gmail_token_path, interactive=False)
-                out = gmail.sync(service, s.store, s.profile, make_sandbox(settings),
+                out = gmail.sync(service, s.store, s.profile, make_sandbox(settings), settings,
                                  date.today() - timedelta(days=max(1, min(since_days, 400))), dry_run=True)
                 return json.dumps(out, default=str)
 
@@ -122,7 +122,7 @@ def build_mcp(settings: Settings, session_provider: Callable[[], Session], local
             from fincore.sandbox import make_sandbox
             s = session_provider()
             service = gmail.get_service(settings.gmail_credentials_path, settings.gmail_token_path, interactive=False)
-            out = gmail.sync(service, s.store, s.profile, make_sandbox(settings),
+            out = gmail.sync(service, s.store, s.profile, make_sandbox(settings), settings,
                              date.today() - timedelta(days=max(1, min(since_days, 400))), dry_run=dry_run)
             return json.dumps(out, default=str)
 

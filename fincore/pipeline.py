@@ -9,11 +9,10 @@ from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 
 from fincore.categorize import categorize_all
-from fincore.extract import bytes_to_text
-from fincore.models import AccountKind, Direction, Statement, make_file_id
+from fincore.models import AccountKind, Direction, Statement
 from fincore.money import ZERO
 from fincore.parsers import parse_text
-from fincore.profile import Profile, candidate_passwords
+from fincore.profile import Profile
 from fincore.redact import Redactor
 from fincore.store import Store
 
@@ -86,16 +85,6 @@ def ingest_text(store: Store, text: str, file_id: str, profile: Profile, source:
     stmt = parse_text(text, file_id)
     stmt.source = source
     return ingest_statement(store, stmt, profile)
-
-
-def ingest_bytes(store: Store, filename: str, data: bytes, profile: Profile, source: str = "upload",
-                 institution_hint: str | None = None) -> IngestResult:
-    file_id = make_file_id(data)
-    try:
-        text = bytes_to_text(data, filename, candidate_passwords(profile, institution_hint))
-        return ingest_text(store, text, file_id, profile, source)
-    except Exception as exc:  # noqa: BLE001 - reported per file, never with file contents
-        return IngestResult(file_id=file_id, status="error", error=_safe_error(exc))
 
 
 def _safe_error(exc: Exception) -> str:

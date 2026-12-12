@@ -1,0 +1,84 @@
+"""ingest_pdf(): the single gate every statement file passes (D20).
+Local upload, hosted upload and Gmail sync all call it.
+
+gate (type, size, page checks) -> local password helper decrypts (password never leaves
+this machine) -> decrypted bytes parsed in the sandbox -> rows validated -> normalise
+(reconcile, categorise, redact, store). Raw and decrypted bytes are dropped on return.
+"""
+from __future__ import annotations
+
+import io
+
+from fincore.config import Settings
+from fincore.extract import PasswordRequired, _decrypt_pdf
+from fincore.models import make_file_id
+from fincore.pipeline import IngestResult, ingest_statement
+from fincore.profile import Profile, candidate_passwords
+from fincore.sandbox import ParseSandbox, SandboxParseFailed, SandboxUnavailable
+from fincore.serialize import SandboxOutputError, statement_from_dict
+from fincore.store import Store
+
+MAX_PAGES = 60
+_ERRORS = {
+    "unsupported": "Unsupported statement format.", "parse": "Could not parse this statement.",
+    "unreadable": "Could not read this file.", "timeout": "Parsing took too long.",
+    "crashed": "The parser failed on this file.", "malformed": "The parser returned malformed data.",
+}
+
+
+class GateRejected(ValueError):
+    pass
+
+
+def gate(filename: str, data: bytes, max_bytes: int) -> str:
+    """Return 'pdf' | 'csv' | 'txt' or raise GateRejected."""
+    if not data:
+        raise GateRejected("Empty file.")
+    if len(data) > max_bytes:
+        raise GateRejected(f"File larger than {max_bytes // (1024 * 1024)} MB.")
+    name = (filename or "").lower()
+    if data[:5] == b"%PDF-":
+        if not name.endswith(".pdf") and "." in name:
+            raise GateRejected("File extension does not match its content.")
+        return "pdf"
+    if name.endswith(".pdf"):
+        raise GateRejected("Not a valid PDF.")
+    if name.endswith((".csv", ".txt")):
+        if b"\x00" in data[:4096]:
+            raise GateRejected("Binary content in a text file.")
+        return "csv" if name.endswith(".csv") else "txt"
+    raise GateRejected("Only PDF, CSV and TXT statements are supported.")
+
+
+def _check_pages(plain_pdf: bytes) -> None:
+    from pypdf import PdfReader
+    if len(PdfReader(io.BytesIO(plain_pdf)).pages) > MAX_PAGES:
+        raise GateRejected(f"PDF has more than {MAX_PAGES} pages.")
+
+
+def ingest_pdf(store: Store, filename: str, data: bytes, profile: Profile, sandbox: ParseSandbox,
+               settings: Settings, source: str = "upload", institution_hint: str | None = None) -> IngestResult:
+    file_id = make_file_id(data)
+    try:
+        kind = gate(filename, data, settings.max_upload_mb * 1024 * 1024)
+        payload = data
+        if kind == "pdf":
+            payload = _decrypt_pdf(data, candidate_passwords(profile, institution_hint))  # local only
+            _check_pages(payload)
+        stmt = statement_from_dict(sandbox.parse(payload, kind), file_id)
+        del payload
+        stmt.source = source
+        return ingest_statement(store, stmt, profile)
+    except GateRejected as exc:
+        return IngestResult(file_id=file_id, status="error", error=str(exc))
+    except PasswordRequired:
+        return IngestResult(file_id=file_id, status="error",
+                            error="Encrypted PDF: none of the password patterns in your local profile opened it.")
+    except SandboxUnavailable as exc:
+        return IngestResult(file_id=file_id, status="error", error=str(exc))
+    except SandboxParseFailed as exc:
+        return IngestResult(file_id=file_id, status="error", error=_ERRORS.get(exc.code, "Could not parse this statement."))
+    except SandboxOutputError:
+        return IngestResult(file_id=file_id, status="error", error=_ERRORS["malformed"])
+    except Exception:  # noqa: BLE001 - never leak file contents in errors
+        return IngestResult(file_id=file_id, status="error", error="Unexpected error while reading this file.")

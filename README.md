@@ -18,8 +18,10 @@ MCP clients ──/mcp──────┘   parse → categorise →  └─�
                             redact → store (SQLite) → read-only tools → facts {id, value, display}
 ```
 
-- **Ingest:** PDF/CSV/TXT → decrypt with local password patterns → pluggable parser registry
-  (`fincore/parsers/`, synthetic demo format + generic CSV; bank formats plug in later) → reconcile
+- **Ingest (D20):** every file (upload, hosted upload, Gmail) goes through one gate, `ingest_pdf()`
+  (`fincore/ingest_gate.py`): type/size/page checks → decrypt locally with your password patterns (passwords
+  never leave the machine) → decrypted bytes parsed **inside the Sandcovery sandbox** by the parser registry
+  (`fincore/parsers/`, packaged by `scripts/build_sandbox_bundle.py`) → returned rows re-validated → reconcile
   (per-kind formula; failures stay in totals with a red badge) → categorise on raw text → redact → store.
 - **Money rules (D2):** `Decimal` amount + direction. Card bill payments are `liability_payment`, not spend.
   Matched refunds net against their merchant; cashback is income; reversals pair and drop.
@@ -44,6 +46,8 @@ cd web; npm install; npm run build; cd ..
 .\.venv\Scripts\python -m fincore.server.app      # http://127.0.0.1:8000 (binds localhost only)
 ```
 
+Uploads need the sandbox: set the Sandcovery values, or for development only `PARSE_SANDBOX=local_subprocess`.
+
 Dev UI with hot reload: `cd web; npm run dev` (proxies `/api` and `/mcp` to port 8000).
 
 Tests: `.\.venv\Scripts\python -m pytest -q`
@@ -58,6 +62,8 @@ Tests: `.\.venv\Scripts\python -m pytest -q`
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | | provider + model are config only |
 | `RATE_LIMIT_PER_MINUTE` / `_PER_DAY` | 30 / 2000 | LLM runs per visitor / site-wide |
 | `BASIC_AUTH_USER` / `_PASSWORD` | | protects the hosted demo |
+| `PARSE_SANDBOX` | sandcovery | `local_subprocess` is a dev/test backend only |
+| `SANDCOVERY_API_KEY`, `SANDCOVERY_BASE_URL` | | needed for uploads and Gmail import |
 | `PROFILE_PATH` | profile.local.toml | names, DOB, PAN, card digits, password templates, Gmail senders |
 
 The `fake` provider is a deterministic stand-in that calls tools and answers with placeholders, so the whole
@@ -90,5 +96,5 @@ docker run -p 8000:8000 -e BASIC_AUTH_USER=judge -e BASIC_AUTH_PASSWORD=change-m
 
 - Redaction is regex + positional rules; third-party names in free-text narrations may slip through (N3/D15 open).
   The outbound guard is the last line of defence and blocks on known PII patterns and your own names.
-- Hosted uploads are parsed in memory and dropped after parsing; sandboxed parsing (Sandcovery) is a scaffold.
+- Files are parsed in memory and dropped after parsing. The Sandcovery HTTP integration is a scaffold until its API details are confirmed; uploads report "sandbox not configured" until then.
 - Choose an LLM provider whose terms exclude training on inputs before using real statements.

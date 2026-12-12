@@ -16,7 +16,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from fincore.pipeline import IngestResult, ingest_statement
+from fincore.config import Settings
+from fincore.ingest_gate import ingest_pdf
 from fincore.profile import Profile
 from fincore.sandbox import ParseSandbox
 from fincore.store import Store
@@ -115,7 +116,7 @@ def download(service: Any, message_id: str, attachment_id: str) -> bytes:
     return base64.urlsafe_b64decode(att["data"])
 
 
-def sync(service: Any, store: Store, profile: Profile, sandbox: ParseSandbox, since: date,
+def sync(service: Any, store: Store, profile: Profile, sandbox: ParseSandbox, settings: Settings, since: date,
          dry_run: bool = True, confirm_ids: list[str] | None = None,
          institution_by_sender: dict[str, str] | None = None) -> dict:
     """dry_run=True lists what would be imported (UI confirm). Otherwise imports the confirmed messages."""
@@ -130,16 +131,11 @@ def sync(service: Any, store: Store, profile: Profile, sandbox: ParseSandbox, si
         all_ok = True
         for i, a in enumerate(c.attachments):
             data = download(service, c.message_id, a["attachment_id"])
-            try:
-                stmt = sandbox.parse(a["filename"], data, profile, hint)
-                stmt.source = "gmail"
-                res = ingest_statement(store, stmt, profile)
-            except Exception as exc:  # noqa: BLE001
-                from fincore.pipeline import _safe_error
-                res = IngestResult(file_id="", status="error", error=_safe_error(exc))
+            res = ingest_pdf(store, a["filename"], data, profile, sandbox, settings, source="gmail",
+                             institution_hint=hint)  # same D20 gate as uploads
+            del data  # raw PDF dropped right after parse
+            if res.status == "error":
                 all_ok = False
-            finally:
-                del data  # raw PDF dropped right after parse
             results.append(res.to_dict() | {"message_id": c.message_id, "file": f"statement-{i + 1}.pdf"})
         if all_ok:
             store.mark_seen(c.message_id)

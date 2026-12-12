@@ -52,8 +52,8 @@ class Settings(BaseSettings):
     # Local profile (password helper + own-name redaction); never committed
     profile_path: Path = Path("profile.local.toml")
 
-    # Parsing sandbox for hosted uploads
-    parse_sandbox: Literal["local", "sandcovery"] = "local"
+    # Parsing sandbox (D20): every file is parsed in Sandcovery. local_subprocess is a dev/test backend only.
+    parse_sandbox: Literal["sandcovery", "local_subprocess"] = "sandcovery"
     sandcovery_api_key: str = ""
     sandcovery_base_url: str = ""
 

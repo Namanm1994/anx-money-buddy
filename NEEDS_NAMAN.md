@@ -12,7 +12,8 @@
 | CAS | Download CAS PDF; install `.[cas]` | `fincore/parsers/cas.py` (mapping done, unit-tested) |
 | Data (P8) | Synthetic dataset decisions (accounts, months, planted problems) | `fincore/sample_data.py` is a working stub (6 months, 2 accounts, planted issues) |
 | Privacy (D15/N3) | Full PII list + leak test on real data; third-party names in narrations | `fincore/redact.py`, `tests/test_redaction_guard.py` |
-| Sandcovery | API key + API details | `fincore/sandbox.py` `SandcoverySandbox` |
+| Sandcovery (Must, D20) | API key, base URL and API docs (no public docs found); confirm it can run Python + pdfplumber with the bundle | `.env` `SANDCOVERY_*`; `fincore/sandbox.py` `SandcoverySandbox.parse`; bundle from `scripts/build_sandbox_bundle.py` |
+| Sandbox fallback | Approve or reject a local-subprocess fallback for production (built as dev/test only, not default) | `PARSE_SANDBOX=local_subprocess` |
 | Hosting | BoxLite account (fallback HF Space/Render) | `Dockerfile` (DEPLOY_MODE=hosted) |
 | UI | Approve V1-V5 look, landing copy, accent colour | `web/src/index.css` `--primary`; `web/src/views/Landing.tsx` |
 | Demo | 3 video questions (P10); Wellknown listing (N9) | fake brain already answers the 3 default questions |
