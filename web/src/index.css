@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Dark theme tokens (shadcn/ui naming). Accent colour is a placeholder until Naman picks one. */
+:root {
+  --background: oklch(0.16 0.01 260);
+  --foreground: oklch(0.96 0.005 260);
+  --card: oklch(0.205 0.012 260);
+  --card-foreground: oklch(0.96 0.005 260);
+  --muted: oklch(0.26 0.012 260);
+  --muted-foreground: oklch(0.70 0.015 260);
+  --border: oklch(0.30 0.012 260);
+  --primary: oklch(0.72 0.15 160);
+  --primary-foreground: oklch(0.16 0.02 160);
+  --destructive: oklch(0.65 0.2 25);
+  --warning: oklch(0.80 0.15 80);
+  --chart-income: oklch(0.72 0.15 160);
+  --chart-spend: oklch(0.70 0.17 25);
+  --chart-liability: oklch(0.72 0.12 250);
+  --chart-invest: oklch(0.80 0.13 85);
+  --radius: 0.6rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+}
+
+@layer base {
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground antialiased; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+}

@@ -1,0 +1,61 @@
+import { useRef, useState } from 'react'
+import { FileUp, Mail, Sparkles, ShieldCheck, Calculator, Bot } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { api, type IngestResult, type Meta } from '@/lib/api'
+import { IngestResults } from './Statements'
+import { GmailConnect } from './GmailConnect'
+
+export function Landing({ meta, onLoaded }: { meta: Meta; onLoaded: () => void }) {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [results, setResults] = useState<IngestResult[] | null>(null)
+  const [error, setError] = useState('')
+  const [gmail, setGmail] = useState(false)
+  const hosted = meta.mode === 'hosted'
+
+  const run = async (label: string, fn: () => Promise<{ results: IngestResult[] }>) => {
+    setBusy(label); setError('')
+    try {
+      const r = await fn()
+      setResults(r.results)
+      if (r.results.some((x) => x.status === 'added')) onLoaded()
+    } catch (e) { setError((e as Error).message) } finally { setBusy(null) }
+  }
+
+  const sample = <Button size="lg" variant={hosted ? 'default' : 'outline'} disabled={!!busy} onClick={() => run('sample', api.sample)}><Sparkles className="size-4" /> Try with sample data</Button>
+  const upload = <Button size="lg" variant={hosted ? 'outline' : 'default'} disabled={!!busy} onClick={() => fileRef.current?.click()}><FileUp className="size-4" /> Upload statements</Button>
+  const mail = <Button size="lg" variant="outline" disabled={!meta.features.gmail || !!busy} onClick={() => setGmail(true)} title={meta.features.gmail ? '' : 'Available when running locally'}><Mail className="size-4" /> Connect Gmail</Button>
+
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-16">
+      <h1 className="text-4xl font-bold tracking-tight">{meta.app_name}</h1>
+      <p className="mt-4 text-lg text-muted-foreground">
+        Drop in your bank and card statements. Get exact numbers on where your money goes, which subscriptions overlap,
+        and how much more you could save and invest, with the AI never seeing your personal details or doing the math.
+      </p>
+      <div className="mt-8 flex flex-wrap gap-3">
+        {hosted ? <>{sample}{upload}{mail}</> : <>{upload}{mail}{sample}</>}
+        <input ref={fileRef} type="file" multiple accept=".pdf,.csv,.txt" className="hidden"
+          onChange={(e) => e.target.files?.length && run('upload', () => api.upload(e.target.files!))} />
+      </div>
+      {!meta.features.gmail && <p className="mt-2 text-xs text-muted-foreground">Connect Gmail is available when running locally.</p>}
+      <p className="mt-3 text-xs text-muted-foreground">{meta.upload_notice}</p>
+      {busy && <p className="mt-4 text-sm text-muted-foreground">Working…</p>}
+      {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
+      {gmail && <div className="mt-6"><GmailConnect onDone={onLoaded} /></div>}
+      {results && <div className="mt-6"><IngestResults results={results} /></div>}
+
+      <div className="mt-12 grid gap-3 sm:grid-cols-3">
+        {[
+          { icon: ShieldCheck, t: 'Private by design', d: 'Names, account numbers, UPI IDs and PAN are replaced with tokens before anything is stored or sent.' },
+          { icon: Calculator, t: 'Exact numbers', d: 'Code does every calculation. The AI can only point at figures, so it cannot misquote them.' },
+          { icon: Bot, t: 'Works with your AI', d: 'The same read-only tools are available over MCP for Claude Desktop and other clients.' },
+        ].map(({ icon: Icon, t, d }) => (
+          <Card key={t}><CardContent className="pt-4"><Icon className="size-5 text-primary" /><div className="mt-2 text-sm font-semibold">{t}</div><p className="mt-1 text-xs text-muted-foreground">{d}</p></CardContent></Card>
+        ))}
+      </div>
+      <p className="mt-10 text-xs text-muted-foreground">{meta.disclaimer}</p>
+    </div>
+  )
+}
