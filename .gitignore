@@ -3,13 +3,21 @@
 .env.*
 !.env.example
 credentials.json
+client_secret*.json
 token.json
+token*.json
 profile.local.toml
 *.local.toml
 data/
 !data/.gitkeep
 *.pdf
 !tests/fixtures/*.synthetic.pdf
+# local databases (statements, token map, LLM provider-pool usage state)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.log
 
 # python
 .venv/
@@ -21,5 +29,12 @@ build/
 dist/
 
 # web
+node_modules/
 web/node_modules/
 web/dist/
+
+# editors / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
