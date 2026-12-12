@@ -106,6 +106,29 @@ docker build -t anx-money-buddy .
 docker run -p 8000:8000 -e BASIC_AUTH_USER=judge -e BASIC_AUTH_PASSWORD=change-me anx-money-buddy
 ```
 
+### Deploy (GitHub Actions → GHCR → BoxLite)
+
+`.github/workflows/docker.yml` runs on every push to `main` (and on **Run workflow**):
+
+1. builds the Dockerfile and pushes `ghcr.io/namanm1994/anx-money-buddy:main` and `:sha-<short>` (GITHUB_TOKEN, no secrets in the image);
+2. if the `BOXLITE_API_KEY` secret exists, replaces the BoxLite box `anx-money-buddy` with the new `:sha-<short>` image
+   (`boxlite rm -f`, then `boxlite run -d --inbound enabled`), then runs `boxlite network tunnel anx-money-buddy 8000`
+   and writes the public URL to the job summary.
+
+The GHCR package must be **public** so BoxLite can pull it. Repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Needed | Goes to the box as |
+|---|---|---|
+| `BOXLITE_API_KEY` | yes (deploy is skipped without it) | CLI auth only |
+| `BOXLITE_REST_URL` | yes | CLI target only |
+| `LLM_ROUTES` | yes | `LLM_ROUTES` (`LLM_PROVIDER=pool` is set by the workflow) |
+| `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY` | the ones your routes' `api_key_env` name | same names |
+| `BASIC_AUTH_USER`, `BASIC_AUTH_PASSWORD` | yes for a public URL | same names |
+| `SANDCOVERY_API_KEY`, `SANDCOVERY_BASE_URL` | optional | same names |
+
+Fixed by the workflow: `DEPLOY_MODE=hosted`, `LLM_PROVIDER=pool`, `SANDBOX_MODE=local-subprocess`. A route key named in
+`LLM_ROUTES` that is not in this list must be added to the workflow's pass-through list.
+
 ## Privacy limits (honest list)
 
 - Redaction is regex + positional rules; third-party names in free-text narrations may slip through (N3/D15 open).
