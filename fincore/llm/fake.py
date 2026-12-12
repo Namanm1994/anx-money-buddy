@@ -60,6 +60,8 @@ def _display_to_ym(display: str) -> str:
 def _plan(q: str, coverage: dict) -> list[tuple[str, dict]]:
     months = [m["display"] for m in coverage.get("months", [])]
     named = _months_in_question(q, coverage)
+    if "check-up" in q:
+        return [("get_money_checkup", {})]
     if "overview" in q:
         return [("get_cash_flow", {"period": "all"}), ("get_spend_summary", {"period": "all"})]
     if any(w in q for w in ("save more", "analyse", "analyze", "savings report", "how can i save")):
@@ -184,6 +186,36 @@ def _answer_report_tool(r: dict) -> str:
 WRITERS["generate_savings_report"] = _answer_report_tool
 
 
+def _answer_checkup(r: dict) -> str:
+    """Three action bullets, most urgent first (Dec 12 redesign)."""
+    bullets: list[str] = []
+    for c in r.get("card_dues", []):
+        if "due_date" in c:
+            minimum = f", not just the minimum of {_ph(c['min_due'])}" if "min_due" in c else ""
+            bullets.append(f"- Your {c['account_id']} bill of {_ph(c['total_due'])} is due on {_ph(c['due_date'])}: "
+                           f"pay the full amount{minimum}, to avoid interest.")
+    fees = r.get("fees", {})
+    if fees.get("items"):
+        bullets.append(f"- You paid {_ph(fees['total'])} in fees and interest, about {_ph(fees['yearly_pace'])} a year "
+                       "at this pace: turn on autopay for the full card bill to stop late fees.")
+    subs = r.get("subscriptions", {})
+    for o in subs.get("overlaps", [])[:1]:
+        bullets.append(f"- You pay for overlapping {o['group'].lower()} services: keeping just one saves about "
+                       f"{_ph(o['yearly_saving'])} a year.")
+    for pr in subs.get("price_rises", [])[:1]:
+        bullets.append(f"- {pr['name']} went up from {_ph(pr['from'])} to {_ph(pr['to'])}: check you still use it.")
+    for ch in r.get("changes", [])[:1]:
+        if ch["direction"] == "up":
+            bullets.append(f"- {ch['category']} is {_ph(ch['change'])} above your usual month: set a monthly limit.")
+    cushion = r.get("cushion")
+    if cushion:
+        bullets.append(f"- Your savings cover {_ph(cushion['months'])} of spending; aim for six months.")
+    return "\n".join(bullets[:3]) if bullets else "Everything looks in order this month."
+
+
+WRITERS["get_money_checkup"] = _answer_checkup
+
+
 def _chart_calls(results: dict) -> list[ToolCall]:
     calls: list[tuple[str, dict]] = []
     if "get_cash_flow" in results and results["get_cash_flow"].get("by_month"):
@@ -234,7 +266,9 @@ _CATEGORY_HINTS = [("Fees & Charges", ("SURCHARGE", "FEE", "CHARGE", "PENALTY"))
 
 def _plan_line(q: str) -> str:
     """D24: the fake brain's one-line plan (words only, no numbers)."""
-    if "overview" in q:
+    if "check-up" in q:
+        step = "run the money check-up → pick the three most urgent actions"
+    elif "overview" in q:
         step = "summarise cash flow and spending → chart the months"
     elif "subscription" in q or "overlap" in q:
         step = "find recurring payments → group overlaps"
@@ -284,11 +318,11 @@ class FakeLLM:
                 except (KeyError, TypeError):
                     continue
         cov = results.get("list_data_coverage", {})
-        if cov.get("warnings"):
+        if cov.get("warnings") and "check-up" not in q:
             parts.append("Note: " + " ".join(cov["warnings"]))
         if not parts:
             return LLMResponse("I could not find data for that. Try asking about a month that has statements.")
-        if "overview" in q:
+        if "overview" in q or "check-up" in q:
             parts.append("Suggested questions:\n- Where am I leaking money?\n- Which subscriptions overlap?\n"
                          "- Why did spending jump in October?")
         return LLMResponse("\n\n".join(parts))

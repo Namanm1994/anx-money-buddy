@@ -145,8 +145,11 @@ def test_overview_turn(sample_store, settings):
     from fincore.agent import run_overview_turn
     res = run_overview_turn(sample_store, FakeLLM(), settings)
     assert res.status == "ok", res.notice
-    assert 1 <= len(res.charts) <= 2 and len(res.suggestions) == 3
+    assert len(res.charts) <= 2 and len(res.suggestions) == 3
     assert "Suggested questions" not in res.answer
+    bullets = [line for line in res.answer.splitlines() if line.startswith("- ")]
+    assert len(bullets) == 3  # redesign: three action bullets, most urgent first
+    assert "due on" in bullets[0]  # the card due date is the most urgent item in the sample
     assert res.counts["rounds"] <= 3 and res.counts["tool_calls"] <= 8
 
 

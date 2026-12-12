@@ -1,4 +1,5 @@
-import { Cell, Pie, PieChart, ResponsiveContainer, Sector, Tooltip } from 'recharts'
+import { useState, type ReactNode } from 'react'
+import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Sector, Tooltip, XAxis, YAxis } from 'recharts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Fact } from '@/lib/api'
 import { num } from '@/lib/api'
@@ -42,22 +43,55 @@ function sliceShape(explodedIndex: number) {
 
 /** Spending by category as a pie (Naman, Dec 12): top 6 + Other, exact shares from the server
  * (sum to 100%), the selected (or largest) slice pulled out, legend with ₹ amounts. Click = transactions. */
-export function CategoryPie({ slices, total, order, selected, onSelect }: {
-  slices: PieSlice[]; total?: Fact; order: string[]; selected: string | null; onSelect: (s: PieSlice) => void
+const compact = (v: number) => (Math.abs(v) >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : Math.abs(v) >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`)
+
+/** Pie / bar radio toggle (Naman, Dec 12: keep the pie, allow switching to bars). */
+function ViewToggle({ value, onChange }: { value: 'pie' | 'bar'; onChange: (v: 'pie' | 'bar') => void }) {
+  return (
+    <div role="radiogroup" aria-label="Chart type" className="flex gap-3 text-xs">
+      {(['pie', 'bar'] as const).map((v) => (
+        <label key={v} className="flex cursor-pointer items-center gap-1.5">
+          <input type="radio" name="cat-view" value={v} checked={value === v} onChange={() => onChange(v)} className="accent-[var(--primary)]" />
+          {v === 'pie' ? 'Pie' : 'Bar'}
+        </label>
+      ))}
+    </div>
+  )
+}
+
+export function CategoryPie({ slices, total, order, selected, onSelect, controls }: {
+  slices: PieSlice[]; total?: Fact; order: string[]; selected: string | null; onSelect: (s: PieSlice) => void; controls?: ReactNode
 }) {
+  const [view, setView] = useState<'pie' | 'bar'>('pie')
   if (!slices.length) return null
   const data = slices.map((s) => ({ ...s, value: num(s.amount) }))
   const sel = data.findIndex((d) => d.category === selected)
   const exploded = sel >= 0 ? sel : 0
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Spending by category</CardTitle>
-        <CardDescription>Share of total spending{total ? ` (${total.display})` : ''}. Click a slice to see its transactions.</CardDescription>
+      <CardHeader className="flex flex-row flex-wrap items-start gap-3">
+        <div className="mr-auto">
+          <CardTitle>Spending by category</CardTitle>
+          <CardDescription>Share of total spending{total ? ` (${total.display})` : ''}. Click a {view === 'pie' ? 'slice' : 'bar'} to see its transactions.</CardDescription>
+        </div>
+        {controls}
+        <ViewToggle value={view} onChange={setView} />
       </CardHeader>
       <CardContent className="grid items-center gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="h-72">
           <ResponsiveContainer>
+            {view === 'bar' ? (
+              <BarChart data={data} layout="vertical" margin={{ left: 4, right: 16 }}>
+                <XAxis type="number" tickFormatter={compact} stroke="var(--muted-foreground)" fontSize={11} />
+                <YAxis type="category" dataKey="category" width={120} stroke="var(--muted-foreground)" fontSize={11} />
+                <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--muted)' }} itemStyle={{ color: 'var(--card-foreground)' }}
+                  formatter={(_v, _n, item: any) => [`${item.payload.amount.display} (${item.payload.share.display})`, item.payload.category]} />
+                <Bar dataKey="value" radius={[0, 4, 4, 0]} className="cursor-pointer" isAnimationActive={false}
+                  onClick={(_d: any, i: number) => onSelect(slices[i])}>
+                  {data.map((d) => <Cell key={d.category} fill={colorFor(d.category, order)} />)}
+                </Bar>
+              </BarChart>
+            ) : (
             <PieChart>
               <Pie data={data} dataKey="value" nameKey="category" cx="50%" cy="50%" outerRadius="82%" startAngle={90} endAngle={-270}
                 isAnimationActive={false} labelLine={false} label={(p: any) => inLabel({ ...p, explodedIndex: exploded })}
@@ -67,6 +101,7 @@ export function CategoryPie({ slices, total, order, selected, onSelect }: {
               <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: 'var(--card-foreground)' }}
                 formatter={(_v, _n, item: any) => [`${item.payload.amount.display} (${item.payload.share.display})`, item.payload.category]} />
             </PieChart>
+            )}
           </ResponsiveContainer>
         </div>
         <ul className="space-y-1.5 text-sm">

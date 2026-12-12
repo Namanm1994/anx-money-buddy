@@ -60,6 +60,12 @@ def _render(kind: str, account: str, start: date, end: date, opening: Decimal, r
         f"PERIOD: {start.isoformat()} TO {end.isoformat()}",
         f"OPENING BALANCE: {opening:,.2f}",
         f"CLOSING BALANCE: {closing:,.2f}",
+    ]
+    if kind == "CARD":
+        lines += [f"PAYMENT DUE DATE: {(end + timedelta(days=18)).isoformat()}",
+                  f"MINIMUM AMOUNT DUE: {max(ZERO, (closing * Decimal('0.05')).quantize(Decimal('0.01'))):,.2f}",
+                  "CREDIT LIMIT: 200,000.00"]
+    lines += [
         "TXN | DATE | DESCRIPTION | DEBIT | CREDIT",
     ]
     lines += [f"TXN | {r.d.isoformat()} | {r.desc} | {_fmt(r.debit)} | {_fmt(r.credit)}" for r in rows]
@@ -127,7 +133,7 @@ def generate() -> list[tuple[str, str]]:
         sav: list[Row] = [
             Row(d(1), "NEFT-ACME TECHNOLOGIES PVT LTD-SALARY", ZERO, Decimal("125000.00")),
             Row(d(2), upi("RAKESH IYER", "rakesh.iyer@okhdfcbank", "RENT"), Decimal("38000.00")),
-            Row(d(4), upi("SPOTIFY", "spotify@ybl"), Decimal("119.00")),
+            Row(d(4), upi("SPOTIFY", "spotify@ybl"), Decimal("139.00" if ym == "2026-11" else "119.00")),  # price rise
             Row(d(5), upi("YOUTUBE PREMIUM", "youtube@okicici"), Decimal("149.00")),
             Row(d(7), "NACH-MF-SIP NIFTY INDEX FUND", Decimal("15000.00")),
             Row(d(8), upi("AIRTEL", "airtel@paytm", "Broadband"), Decimal("999.00")),

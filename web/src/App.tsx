@@ -6,9 +6,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api, type ChatResult, type Meta } from '@/lib/api'
 import { AgentOverview } from '@/views/AgentOverview'
 import { Landing } from '@/views/Landing'
-import { Overview } from '@/views/Overview'
-import { Subscriptions } from '@/views/Subscriptions'
-import { Compare } from '@/views/Compare'
+import { Home } from '@/views/Home'
+import { Details } from '@/views/Details'
 import { Report } from '@/views/Report'
 import { Chat } from '@/views/Chat'
 
@@ -60,15 +59,13 @@ export default function App() {
       </header>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="subscriptions">Subscriptions</TabsTrigger>
-          <TabsTrigger value="compare">Month vs month</TabsTrigger>
+          <TabsTrigger value="overview">Home</TabsTrigger>
+          <TabsTrigger value="details">Details</TabsTrigger>
           <TabsTrigger value="report">Savings report</TabsTrigger>
           <TabsTrigger value="chat">Ask</TabsTrigger>
         </TabsList>
-        <TabsContent value="overview"><Overview version={version} top={<AgentOverview result={ov.result} loading={ov.loading} error={ov.error} onAsk={(q) => { setPending(q); setTab('chat') }} />} /></TabsContent>
-        <TabsContent value="subscriptions"><Subscriptions version={version} /></TabsContent>
-        <TabsContent value="compare"><Compare version={version} /></TabsContent>
+        <TabsContent value="overview"><Home version={version} top={<AgentOverview result={ov.result} loading={ov.loading} error={ov.error} onAsk={(q) => { setPending(q); setTab('chat') }} />} /></TabsContent>
+        <TabsContent value="details"><Details version={version} /></TabsContent>
         <TabsContent value="report"><Report /></TabsContent>
         <TabsContent value="chat" forceMount className="data-[state=inactive]:hidden"><Chat initial={pending} onConsumed={() => setPending(undefined)} /></TabsContent>
       </Tabs>
