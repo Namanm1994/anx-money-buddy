@@ -1,0 +1,122 @@
+"""Regex + positional redaction with typed, numbered, per-session tokens (D8).
+
+Runs AFTER categorisation (F8) and BEFORE storage, so stored descriptions, tool
+outputs, MCP responses and LLM prompts only ever see tokens.
+
+Token map: the same raw value always gets the same token within a session
+([UPI_1], [ACCT_2] ...). UTR / reference numbers become an unnumbered [REF] (F9).
+D15 (full PII list + leak test on real data) and N3 (third-party names in
+narrations) are parked; the rules below are the current best effort and the
+leak test in tests/ covers every planted value in the synthetic data.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from fincore.categorize import PERSONISH, is_merchant_vpa, match_merchant, parse_upi
+
+TOKEN_RE = re.compile(r"\[(?:[A-Z]+)(?:_\d+)?\]")
+
+PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("EMAIL", re.compile(r"\b[\w.+-]+@[\w-]+\.[A-Za-z][\w.]*\b")),
+    ("UPI", re.compile(r"\b[\w.\-]{2,}@[A-Za-z]{2,}\b")),
+    ("PAN", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")),
+    ("IFSC", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b")),
+    ("AADHAAR", re.compile(r"\b\d{4}[ -]\d{4}[ -]\d{4}\b")),
+    ("CARD", re.compile(r"\b\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{1,7}\b|\b\d{15,16}\b")),
+    ("PHONE", re.compile(r"(?:\+91[\s-]?)\b[6-9]\d{9}\b|\b[6-9]\d{9}\b")),
+    ("REF", re.compile(r"\b\d{12}\b")),
+    ("ACCT", re.compile(r"\b\d{9,18}\b")),
+]
+UNNUMBERED = {"REF", "IFSC"}
+_NON_PERSON_WORDS = {
+    "LTD", "LIMITED", "PVT", "BANK", "SALARY", "PAYMENT", "TRANSFER", "INTEREST", "REFUND",
+    "CHARGES", "SERVICES", "TECHNOLOGIES", "INDIA", "CREDIT", "DEBIT", "CARD", "BILL", "NEFT",
+    "IMPS", "RTGS", "SELF", "ACCOUNT", "CORP", "INC", "LLP", "DEPOSIT", "SHARE", "TOP", "FEE",
+}
+
+
+@dataclass
+class TokenMap:
+    """value -> token, per session. Persisted by the store (shared by UI and MCP, F13)."""
+    tokens: dict[str, str] = field(default_factory=dict)
+    counters: dict[str, int] = field(default_factory=dict)
+
+    def token(self, kind: str, value: str) -> str:
+        if kind in UNNUMBERED:
+            return f"[{kind}]"
+        key = f"{kind}:{value.strip().upper()}"
+        if key not in self.tokens:
+            self.counters[kind] = self.counters.get(kind, 0) + 1
+            self.tokens[key] = f"[{kind}_{self.counters[kind]}]"
+        return self.tokens[key]
+
+    def load(self, rows: list[tuple[str, str]]) -> None:
+        for key, tok in rows:
+            self.tokens[key] = tok
+            kind = key.split(":", 1)[0]
+            n = int(tok.strip("[]").rsplit("_", 1)[1]) if "_" in tok else 0
+            self.counters[kind] = max(self.counters.get(kind, 0), n)
+
+
+def _looks_like_person(segment: str) -> bool:
+    s = segment.strip()
+    if not PERSONISH.match(s):
+        return False
+    words = s.upper().split()
+    return not any(w in _NON_PERSON_WORDS for w in words) and match_merchant(s) is None
+
+
+class Redactor:
+    def __init__(self, token_map: TokenMap | None = None, own_names: list[str] | None = None,
+                 extra_values: dict[str, list[str]] | None = None):
+        self.map = token_map or TokenMap()
+        names: set[str] = set()
+        for full in own_names or []:
+            names.add(full.strip())
+            names.update(p for p in full.split() if len(p) >= 3)
+        self._name_res = [re.compile(rf"\b{re.escape(n)}\b", re.I) for n in sorted(names, key=len, reverse=True) if n]
+        self._extra = extra_values or {}
+
+    # ---- positional rules (F7, N3) ----
+    def _redact_upi(self, text: str) -> str | None:
+        upi = parse_upi(text)
+        if not upi:
+            return None
+        payee, vpa = upi["payee"], upi["vpa"]
+        merchant = is_merchant_vpa(vpa) or match_merchant(payee) is not None
+        if not payee:
+            payee_out = ""
+        elif merchant:
+            payee_out = payee
+        else:
+            payee_out = self.map.token("PERSON", payee)
+        vpa_out = vpa if is_merchant_vpa(vpa) else (self.map.token("UPI", vpa) if vpa else "")
+        note = self._regex(upi.get("note") or "")
+        return "/".join(["UPI", "[REF]" if upi["ref"] else "", payee_out, vpa_out] + ([note] if note else []))
+
+    def _redact_bank_transfer(self, text: str) -> str:
+        if not re.match(r"^(NEFT|IMPS|RTGS)", text.strip(), re.I):
+            return text
+        parts = re.split(r"([-/])", text)
+        return "".join(self.map.token("PERSON", p) if _looks_like_person(p) else p for p in parts)
+
+    def _regex(self, text: str) -> str:
+        for name_re in self._name_res:
+            text = name_re.sub(lambda m: self.map.token("NAME", m.group(0)), text)
+        for kind, values in self._extra.items():
+            for v in values:
+                if v:
+                    text = re.sub(re.escape(v), lambda m, k=kind: self.map.token(k, m.group(0)), text, flags=re.I)
+        for kind, pattern in PATTERNS:
+            text = pattern.sub(lambda m, k=kind: self.map.token(k, m.group(0)), text)
+        return text
+
+    def redact(self, text: str) -> str:
+        if not text:
+            return text
+        upi = self._redact_upi(text)
+        if upi is not None:
+            return upi
+        return self._regex(self._redact_bank_transfer(text))

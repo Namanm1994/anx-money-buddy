@@ -1,0 +1,113 @@
+"""Ingest pipeline: bytes -> text -> parse -> reconcile -> categorise (raw) -> redact -> store.
+
+Used by uploads, Gmail sync and sample data alike. Raw bytes are never stored;
+the caller drops them as soon as this returns (P7).
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from decimal import Decimal
+
+from fincore.categorize import categorize_all
+from fincore.extract import bytes_to_text
+from fincore.models import AccountKind, Direction, Statement, make_file_id
+from fincore.money import ZERO
+from fincore.parsers import parse_text
+from fincore.profile import Profile, candidate_passwords
+from fincore.redact import Redactor
+from fincore.store import Store
+
+
+@dataclass
+class IngestResult:
+    file_id: str
+    status: str  # added | duplicate | error
+    account_id: str = ""
+    period: str = ""
+    transactions: int = 0
+    reconciled: bool | None = None
+    gap: str | None = None
+    format_id: str = ""
+    warnings: list[str] = field(default_factory=list)
+    error: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def reconcile(stmt: Statement) -> None:
+    """Per-kind formula (F4). Savings: open + CR - DR = close. Card: prev due + DR - CR = close.
+    D3: a failed file stays in totals with a red badge showing the gap."""
+    if stmt.opening_balance is None or stmt.closing_balance is None:
+        stmt.reconciled = None
+        return
+    dr = sum((t.amount for t in stmt.transactions if t.direction == Direction.DEBIT), ZERO)
+    cr = sum((t.amount for t in stmt.transactions if t.direction == Direction.CREDIT), ZERO)
+    if stmt.account_kind == AccountKind.CARD:
+        expected = stmt.opening_balance + dr - cr
+    else:
+        expected = stmt.opening_balance + cr - dr
+    gap = expected - stmt.closing_balance
+    stmt.reconcile_gap = gap
+    stmt.reconciled = abs(gap) < Decimal("0.01")
+    if not stmt.reconciled:
+        stmt.warnings.append(f"Statement does not reconcile (gap {gap}); included in totals as unverified data.")
+
+
+def redactor_for(store: Store, profile: Profile) -> Redactor:
+    extra = {"PAN": [profile.pan] if profile.pan else [], "PHONE": profile.phones, "EMAIL": profile.emails}
+    return Redactor(store.token_map, own_names=profile.names, extra_values=extra)
+
+
+def ingest_statement(store: Store, stmt: Statement, profile: Profile) -> IngestResult:
+    base = IngestResult(file_id=stmt.file_id, status="added", account_id=stmt.account_id,
+                        period=stmt.period_label, format_id=stmt.format_id)
+    if store.has_statement(stmt.file_id):
+        base.status = "duplicate"
+        return base
+    dup = store.duplicate_statement(stmt)
+    if dup:
+        base.status = "duplicate"
+        base.warnings.append("Same account, period and closing balance as a file already loaded.")
+        return base
+    reconcile(stmt)
+    categorize_all(stmt.transactions)  # on RAW descriptions (F8)
+    redactor = redactor_for(store, profile)
+    for t in stmt.transactions:
+        t.description = redactor.redact(t.description)
+    base.transactions = store.add_statement(stmt)
+    base.reconciled = stmt.reconciled
+    base.gap = str(stmt.reconcile_gap) if stmt.reconcile_gap is not None else None
+    base.warnings += stmt.warnings
+    return base
+
+
+def ingest_text(store: Store, text: str, file_id: str, profile: Profile, source: str = "upload") -> IngestResult:
+    stmt = parse_text(text, file_id)
+    stmt.source = source
+    return ingest_statement(store, stmt, profile)
+
+
+def ingest_bytes(store: Store, filename: str, data: bytes, profile: Profile, source: str = "upload",
+                 institution_hint: str | None = None) -> IngestResult:
+    file_id = make_file_id(data)
+    try:
+        text = bytes_to_text(data, filename, candidate_passwords(profile, institution_hint))
+        return ingest_text(store, text, file_id, profile, source)
+    except Exception as exc:  # noqa: BLE001 - reported per file, never with file contents
+        return IngestResult(file_id=file_id, status="error", error=_safe_error(exc))
+
+
+def _safe_error(exc: Exception) -> str:
+    from fincore.extract import PasswordRequired
+    from fincore.parsers import ParseError, UnsupportedFormat
+
+    if isinstance(exc, PasswordRequired):
+        return "Encrypted PDF: none of the password patterns in your local profile opened it."
+    if isinstance(exc, UnsupportedFormat):
+        return "Unsupported statement format."
+    if isinstance(exc, ParseError):
+        return "Could not parse this statement."
+    if isinstance(exc, ValueError):
+        return str(exc)[:120]
+    return "Unexpected error while reading this file."

@@ -1,0 +1,25 @@
+# secrets and personal data — never commit
+.env
+.env.*
+!.env.example
+credentials.json
+token.json
+profile.local.toml
+*.local.toml
+data/
+!data/.gitkeep
+*.pdf
+!tests/fixtures/*.synthetic.pdf
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# web
+web/node_modules/
+web/dist/
