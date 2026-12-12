@@ -64,6 +64,8 @@ Dev UI with hot reload: `cd web; npm run dev` (proxies `/api` and `/mcp` to port
 
 Tests: `.\.venv\Scripts\python -m pytest -q`
 
+Contributing: `main` is protected. Work on a branch and open a pull request. Locally, `git config core.hooksPath scripts/git-hooks` installs a pre-push hook that refuses pushes to `main`.
+
 ### Configuration (`.env`, see `.env.example`)
 
 | Setting | Default | Notes |
