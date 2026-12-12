@@ -9,3 +9,14 @@ credentials.json
 token.json
 *.local.toml
 *.pdf
+client_secret*.json
+token*.json
+*.db
+*.db-journal
+*.sqlite*
+*.log
+.claude
+.github
+archive
+tests
+*.egg-info
