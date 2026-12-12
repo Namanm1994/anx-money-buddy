@@ -157,14 +157,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sandbox = make_sandbox(settings)
         out = []
         limit = settings.max_upload_mb * 1024 * 1024
-        for f in files[:24]:
-            data = await f.read(limit + 1)
-            try:
-                res = ingest_pdf(s.store, f.filename or "upload", data, s.profile, sandbox, settings)  # D20 gate
-            finally:
-                del data  # raw file dropped right after parse (P7)
-                await f.close()
-            out.append(res.to_dict() | {"name": f.filename})
+        with sandbox.batch():  # one remote sandbox per upload batch, destroyed at the end
+            for f in files[:24]:
+                data = await f.read(limit + 1)
+                try:
+                    res = ingest_pdf(s.store, f.filename or "upload", data, s.profile, sandbox, settings)  # D20 gate
+                finally:
+                    del data  # raw file dropped right after parse (P7)
+                    await f.close()
+                out.append(res.to_dict() | {"name": f.filename})
         categorized = None
         if any(r["status"] == "added" for r in out):
             s.label = "uploads"

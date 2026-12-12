@@ -126,17 +126,18 @@ def sync(service: Any, store: Store, profile: Profile, sandbox: ParseSandbox, se
         return {"dry_run": True, "candidates": [c.public() for c in candidates]}
     chosen = [c for c in candidates if confirm_ids is None or c.message_id in set(confirm_ids)]
     results: list[dict] = []
-    for c in chosen:
-        hint = (institution_by_sender or {}).get(c.sender)
-        all_ok = True
-        for i, a in enumerate(c.attachments):
-            data = download(service, c.message_id, a["attachment_id"])
-            res = ingest_pdf(store, a["filename"], data, profile, sandbox, settings, source="gmail",
-                             institution_hint=hint)  # same D20 gate as uploads
-            del data  # raw PDF dropped right after parse
-            if res.status == "error":
-                all_ok = False
-            results.append(res.to_dict() | {"message_id": c.message_id, "file": f"statement-{i + 1}.pdf"})
-        if all_ok:
-            store.mark_seen(c.message_id)
+    with sandbox.batch():  # one remote sandbox per sync
+        for c in chosen:
+            hint = (institution_by_sender or {}).get(c.sender)
+            all_ok = True
+            for i, a in enumerate(c.attachments):
+                data = download(service, c.message_id, a["attachment_id"])
+                res = ingest_pdf(store, a["filename"], data, profile, sandbox, settings, source="gmail",
+                                 institution_hint=hint)  # same D20 gate as uploads
+                del data  # raw PDF dropped right after parse
+                if res.status == "error":
+                    all_ok = False
+                results.append(res.to_dict() | {"message_id": c.message_id, "file": f"statement-{i + 1}.pdf"})
+            if all_ok:
+                store.mark_seen(c.message_id)
     return {"dry_run": False, "results": results}

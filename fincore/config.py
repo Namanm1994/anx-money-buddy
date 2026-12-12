@@ -59,7 +59,10 @@ class Settings(BaseSettings):
     # (approved fallback), off = parse in-process (no isolation; dev only).
     sandbox_mode: Literal["remote", "local-subprocess", "off"] = "remote"
     sandcovery_api_key: str = ""
-    sandcovery_base_url: str = ""
+    sandcovery_base_url: str = "https://www.sandcovery.com/api/v1"
+    sandcovery_template_id: str = ""          # worker image template (tpl_...); unset = bootstrap from slug
+    sandcovery_slug: str = "sandcovery/2x4:cheapest"
+    sandcovery_ttl_s: int = 180
 
     max_upload_mb: int = 15
 
