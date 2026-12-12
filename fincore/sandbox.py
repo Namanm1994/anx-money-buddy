@@ -4,9 +4,9 @@ Every file is decrypted locally first (passwords never leave the machine), then 
 decrypted bytes go to a sandbox that runs the parser registry and returns only rows.
 
 Backends:
-- SANDBOX_MODE=remote (default) -> `SandcoverySandbox`: a Sandcovery sandbox per ingest batch
+- SANDBOX_MODE=remote -> `SandcoverySandbox`: a Sandcovery sandbox per ingest batch
   (specs/sandcovery-integration.md). Needs SANDCOVERY_API_KEY; SANDCOVERY_TEMPLATE_ID for the worker image.
-- SANDBOX_MODE=local-subprocess -> `LocalSubprocessSandbox` (approved fallback, D22): runs
+- SANDBOX_MODE=local-subprocess (default since the D22 tripwire) -> `LocalSubprocessSandbox`: runs
   fincore.sandbox_worker in a separate isolated Python process with a timeout.
 - SANDBOX_MODE=off -> `InProcessSandbox`: no isolation, development only.
 """
