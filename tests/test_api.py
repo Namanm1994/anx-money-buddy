@@ -93,8 +93,13 @@ def test_overview_endpoint(local):
 
 
 def test_upload_without_sandbox_config_reports_clearly(tmp_path):
-    s = Settings(_env_file=None, data_dir=tmp_path, profile_path=tmp_path / "none.toml")
+    s = Settings(_env_file=None, data_dir=tmp_path, profile_path=tmp_path / "none.toml",
+                 sandbox_mode="remote", sandcovery_api_key="")  # remote chosen but no key
     with TestClient(create_app(s)) as c:
         name, text = generate()[1]
         r = c.post("/api/upload", files=[("files", (name, text.encode(), "text/plain"))]).json()
         assert r["results"][0]["status"] == "error" and "not configured" in r["results"][0]["error"]
+
+
+def test_default_sandbox_is_local_subprocess_after_d22_tripwire():
+    assert Settings(_env_file=None).sandbox_mode == "local-subprocess"

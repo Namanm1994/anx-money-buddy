@@ -55,10 +55,10 @@ cd web; npm install; npm run build; cd ..
 .\.venv\Scripts\python -m fincore.server.app      # http://127.0.0.1:8000 (binds localhost only)
 ```
 
-Uploads need the sandbox (D22): `SANDBOX_MODE=remote` (Sandcovery, default), `local-subprocess` (isolated child
-process: timeout, memory cap on Linux, sockets disabled; approved fallback) or `off` (in-process, dev only).
-Check a backend with `.\.venv\Scripts\python scripts\sandbox_smoke.py --mode remote` (cold/warm latency,
-5 parallel calls, leftover files).
+Uploads need the sandbox (D22): `SANDBOX_MODE=local-subprocess` (default since the D22 tripwire: isolated child
+process, timeout, memory cap on Linux, sockets disabled), `remote` (Sandcovery, once its smoke test passes) or `off` (in-process, dev only).
+Check a backend with `.\.venv\Scripts\python scripts\sandbox_smoke.py --mode remote` (cold start, 5 files in
+one sandbox, leftover files, sandbox destroyed, concurrent batches).
 
 Dev UI with hot reload: `cd web; npm run dev` (proxies `/api` and `/mcp` to port 8000).
 

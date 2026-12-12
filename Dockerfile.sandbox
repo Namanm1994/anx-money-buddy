@@ -1,0 +1,13 @@
+# Parsing-sandbox worker image (D20), registered once as a Sandcovery template (SANDCOVERY_TEMPLATE_ID).
+# Holds only the parser registry and its two PDF libraries: no store, no LLM client, no profile/passwords.
+# Run inside the sandbox: python3 -m fincore.sandbox_worker <pdf|csv|txt> < file   (JSON on stdout)
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN pip install --no-cache-dir "pdfplumber>=0.11" "pypdf>=4.0" \
+ && useradd -m worker && mkdir -p /workspace/in && chown -R worker /workspace
+WORKDIR /workspace
+COPY fincore/__init__.py fincore/models.py fincore/money.py fincore/extract.py fincore/serialize.py fincore/sandbox_worker.py /opt/worker/fincore/
+COPY fincore/parsers/ /opt/worker/fincore/parsers/
+ENV PYTHONPATH=/opt/worker
+USER worker
+CMD ["sleep", "infinity"]
