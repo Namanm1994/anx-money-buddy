@@ -402,7 +402,7 @@ def find_subscriptions(ctx: Ctx) -> dict:
 
 def get_transactions(ctx: Ctx, category: str | None = None, month: str | None = None,
                      merchant: str | None = None, account_id: str | None = None,
-                     kind: str | None = None, limit: int = 20) -> dict:
+                     kind: str | None = None, limit: int = 20, search: str | None = None) -> dict:
     """Redacted rows behind a number (drill-down). limit <= 50."""
     limit = max(1, min(int(limit), TXN_CAP))
     f = ctx.facts
@@ -416,6 +416,8 @@ def get_transactions(ctx: Ctx, category: str | None = None, month: str | None = 
         rows = [t for t in rows if t.merchant and merchant.lower() in t.merchant.lower()]
     if account_id:
         rows = [t for t in rows if t.account_id == account_id]
+    if search:  # matches the REDACTED description, e.g. a token like [PERSON_3]
+        rows = [t for t in rows if search.lower() in t.description.lower()]
     if kind:
         rows = [t for t in rows if str(t.kind) == kind]
     rows.sort(key=lambda t: (t.amount, t.date), reverse=True)
@@ -562,9 +564,10 @@ TOOLS: dict[str, ToolSpec] = {s.name: s for s in [
              "Recurring payments with monthly cost, plus overlapping services and what dropping duplicates saves.",
              _obj({})),
     ToolSpec("get_transactions", get_transactions,
-             "Redacted transactions behind a number. Filter by category, month (YYYY-MM), merchant, account or kind.",
+             "Redacted transactions behind a number. Filter by category, month (YYYY-MM), merchant, account, kind "
+             "or search (text in the redacted description, e.g. a person token like [PERSON_3]).",
              _obj({"category": {"type": "string"}, "month": {"type": "string"}, "merchant": {"type": "string"},
-                   "account_id": {"type": "string"}, "kind": {"type": "string"},
+                   "account_id": {"type": "string"}, "kind": {"type": "string"}, "search": {"type": "string"},
                    "limit": {"type": "integer", "minimum": 1, "maximum": TXN_CAP}})),
     ToolSpec("get_portfolio_summary", get_portfolio_summary,
              "Investment holdings you already own: value, invested, gain, allocation and monthly SIPs.",

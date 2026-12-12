@@ -19,6 +19,8 @@ from fincore.store import Store
 from fincore.tools import (Ctx, coverage_months, compare_periods, find_subscriptions, get_cash_flow,
                            get_spend_summary, list_data_coverage)
 from fincore.agent import _compact
+from fincore.output_guard import check_answer, with_disclaimer
+from fincore.redact import TOKEN_RE
 from fincore.validator import raw_facts_fallback, validate
 
 REPORT_SYSTEM = """MODE: REPORT
@@ -172,16 +174,28 @@ def generate_savings_report(store: Store, client: LLMClient, own_names: list[str
     messages = [{"role": "system", "content": REPORT_SYSTEM},
                 {"role": "user", "content": "DATA:" + json.dumps(payload, ensure_ascii=False)}]
     status, notice, text = "fallback", "", ""
+    held = [h.scheme for h in store.holdings()]
+    known = set(TOKEN_RE.findall(messages[-1]["content"]))
+
+    def checked(content: str):
+        v = validate(content, facts)
+        og = check_answer(content, system_prompt=REPORT_SYSTEM, allowed_names=held, known_tokens=known,
+                          max_chars=6000)
+        return v, og
+
     try:
         resp = llm.chat(messages)
-        v = validate(resp.content or "", facts)
-        if not v.ok:
+        v, og = checked(resp.content or "")
+        if not (v.ok and og.ok):
             messages += [{"role": "assistant", "content": resp.content or ""},
-                         {"role": "user", "content": "Number rules broken: " + "; ".join(v.errors[:5]) +
+                         {"role": "user", "content": "Rules broken: " + "; ".join((v.errors + og.errors)[:6]) +
                           ". Rewrite using only {fN} placeholders."}]
-            v = validate(llm.chat(messages).content or "", facts)
-        if v.ok:
-            status, text = "ok", v.text
+            v, og = checked(llm.chat(messages).content or "")
+        if v.ok and og.ok:
+            status, text = "ok", with_disclaimer(v.text)
+        elif not og.ok:
+            notice = (f"The model's wording broke the advice and safety rules ({', '.join(og.codes)}), "
+                      "so the exact figures are shown instead.")
         else:
             notice = "The model's wording failed the number check, so the exact figures are shown instead."
     except GuardBlocked as blocked:

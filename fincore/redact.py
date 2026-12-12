@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from fincore.categorize import PERSONISH, is_merchant_vpa, match_merchant, parse_upi
+from fincore.categorize import PERSONISH, business_hint, is_merchant_vpa, match_merchant, parse_upi
 
 TOKEN_RE = re.compile(r"\[(?:[A-Z]+)(?:_\d+)?\]")
 
@@ -74,7 +74,8 @@ def _looks_like_person(segment: str) -> bool:
     if not PERSONISH.match(s):
         return False
     words = s.upper().split()
-    return not any(w in _NON_PERSON_WORDS for w in words) and match_merchant(s) is None
+    return (not any(w in _NON_PERSON_WORDS for w in words) and match_merchant(s) is None
+            and not business_hint(s)[0])
 
 
 class Redactor:
@@ -94,7 +95,9 @@ class Redactor:
         if not upi:
             return None
         payee, vpa = upi["payee"], upi["vpa"]
-        merchant = is_merchant_vpa(vpa) or match_merchant(payee) is not None
+        # Businesses keep their name (shop names are public trading names, agreed 2026-12-12); only
+        # payees that look like private individuals become [PERSON_n].
+        merchant = is_merchant_vpa(vpa) or match_merchant(payee) is not None or business_hint(payee, vpa)[0]
         if not payee:
             payee_out = ""
         elif merchant:

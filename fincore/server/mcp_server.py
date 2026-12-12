@@ -68,10 +68,11 @@ def build_mcp(settings: Settings, session_provider: Callable[[], Session], local
 
     @mcp.tool(annotations=READ_ONLY)
     def get_transactions(category: str | None = None, month: str | None = None, merchant: str | None = None,
-                         account_id: str | None = None, limit: int = 20) -> str:
-        """Redacted transactions behind a number. Filters: category, month (YYYY-MM), merchant, account_id. limit <= 50."""
+                         account_id: str | None = None, limit: int = 20, search: str | None = None) -> str:
+        """Redacted transactions behind a number. Filters: category, month (YYYY-MM), merchant, account_id,
+        search (text in the redacted description, e.g. a person token like [PERSON_3]). limit <= 50."""
         return run("get_transactions", category=category, month=month, merchant=merchant,
-                   account_id=account_id, limit=limit)
+                   account_id=account_id, limit=limit, search=search)
 
     @mcp.tool(annotations=READ_ONLY)
     def get_portfolio_summary() -> str:

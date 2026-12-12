@@ -116,7 +116,7 @@ def test_scripted_video_questions_with_fake_brain(sample_store, settings):
 
 def test_agent_sees_internal_tools(sample_store, settings, scripted):
     llm = scripted([LLMResponse("Hello.")])
-    run_chat_turn(sample_store, llm, "hi", settings)
+    run_chat_turn(sample_store, llm, "how am I doing?", settings)
     names = {t["function"]["name"] for t in llm.requests[0]["tools"]}
     assert {"render_chart", "generate_savings_report", "list_data_coverage"} <= names
 
@@ -179,5 +179,5 @@ def test_plan_counts_toward_caps_and_is_not_repeated(sample_store, settings, scr
 
 def test_plan_goes_through_the_guard(sample_store, settings, scripted):
     llm = scripted([LLMResponse("PLAN: look up ABCPV1234K", [ToolCall("a", "list_data_coverage", {})])])
-    res = run_chat_turn(sample_store, llm, "hi", settings, own_names=["Asha Verma"])
+    res = run_chat_turn(sample_store, llm, "how am I doing?", settings, own_names=["Asha Verma"])
     assert res.status == "blocked"  # the plan is part of the next outbound payload and is scanned
