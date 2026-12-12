@@ -1,0 +1,10 @@
+#!/bin/sh
+# Refuse direct pushes to main: work on a branch and open a pull request.
+# Install: git config core.hooksPath scripts/git-hooks
+while read local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "pre-push: direct pushes to main are blocked. Push a branch and open a pull request." >&2
+    exit 1
+  fi
+done
+exit 0
