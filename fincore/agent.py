@@ -47,8 +47,11 @@ Rules:
 - Keep answers short: a direct answer, then at most five bullet points.
 - You are not a licensed financial adviser; frame suggestions as options, not instructions."""
 
-OVERVIEW_PROMPT = ("Give me an overview of my finances: a two-sentence summary, up to two charts, and end with a "
-                   "'Suggested questions:' list of three short follow-up questions I could ask.")
+OVERVIEW_PROMPT = ("Give me my money check-up for the latest month. Call get_money_checkup. Then answer with "
+                   "exactly three bullet points, most urgent first. Each bullet names one figure from the tools as a "
+                   "placeholder and one concrete action, for example '- Your card bill of {f4} is due on {f6}: pay "
+                   "the full amount to avoid interest.' No intro or summary sentence. End with a 'Suggested "
+                   "questions:' list of three short follow-up questions I could ask.")
 
 
 @dataclass

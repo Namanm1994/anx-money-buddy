@@ -94,6 +94,16 @@ def build_mcp(settings: Settings, session_provider: Callable[[], Session], local
             return json.dumps(build_chart(sheet(), kind, fact_ids, title, labels), ensure_ascii=False)
 
         @mcp.tool(annotations=READ_ONLY)
+        def get_money_checkup() -> str:
+            """The home-screen check-up for the latest month: money left after spending and vs the usual month,
+            fees and interest paid, card dues with due dates and days left, subscriptions (price rises, overlaps),
+            top 3 changes vs the usual month, emergency cushion in months. Use it for overviews and 'am I OK?'."""
+            from fincore.home import home_summary
+            out = home_summary(session_provider().store, sheet())
+            out.pop("cash_flow", None)  # get_cash_flow has it; keeps the payload small
+            return json.dumps(out, ensure_ascii=False, default=str)
+
+        @mcp.tool(annotations=READ_ONLY)
         def generate_savings_report() -> str:
             """Full savings analysis: cash flow plus code-computed savings opportunities with yearly savings.
             Use for 'how can I save more' or 'analyse my finances'."""

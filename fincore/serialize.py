@@ -21,6 +21,9 @@ def statement_to_dict(st: Statement) -> dict:
         "opening_balance": None if st.opening_balance is None else str(st.opening_balance),
         "closing_balance": None if st.closing_balance is None else str(st.closing_balance),
         "format_id": st.format_id,
+        "due_date": st.due_date.isoformat() if st.due_date else None,
+        "min_due": None if st.min_due is None else str(st.min_due),
+        "credit_limit": None if st.credit_limit is None else str(st.credit_limit),
         "rows": [{"date": t.date.isoformat(), "description": t.description, "amount": str(t.amount),
                   "direction": str(t.direction), "balance": None if t.balance is None else str(t.balance)}
                  for t in st.transactions],
@@ -46,7 +49,13 @@ def statement_from_dict(d: dict, file_id: str) -> Statement:
             opening_balance=_dec(d.get("opening_balance"), "opening_balance", True),
             closing_balance=_dec(d.get("closing_balance"), "closing_balance", True),
             format_id=str(d.get("format_id", ""))[:40],
+            due_date=date.fromisoformat(d["due_date"]) if d.get("due_date") else None,
+            min_due=_dec(d.get("min_due"), "min_due", True),
+            credit_limit=_dec(d.get("credit_limit"), "credit_limit", True),
         )
+        for v in (st.min_due, st.credit_limit):
+            if v is not None and v < 0:
+                raise SandboxOutputError("negative card field")
         rows = d["rows"]
         if not isinstance(rows, list) or len(rows) > MAX_ROWS:
             raise SandboxOutputError("bad rows")

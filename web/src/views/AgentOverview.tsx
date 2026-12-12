@@ -24,7 +24,7 @@ export function AgentOverview({ result, loading, error, onAsk }: {
   }
   return (
     <Card className="border-primary/30">
-      <CardHeader><CardTitle className="flex items-center gap-2"><Sparkles className="size-4 text-primary" />AI overview</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-2"><Sparkles className="size-4 text-primary" />What to do next</CardTitle></CardHeader>
       <CardContent className="space-y-3">
         <PlanLine plan={result.plan} />
         <Markdown text={result.answer} />

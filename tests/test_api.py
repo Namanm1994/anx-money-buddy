@@ -87,7 +87,9 @@ def test_overview_endpoint(local):
     assert local.post("/api/overview").status_code == 409
     local.post("/api/sample")
     r = local.post("/api/overview").json()
-    assert r["status"] == "ok" and r["charts"] and len(r["suggestions"]) == 3
+    assert r["status"] == "ok" and len(r["suggestions"]) == 3
+    home = local.get("/api/dashboard/home").json()
+    assert not home["empty"] and home["card_dues"] and home["fees"]["items"]
 
 
 def test_upload_without_sandbox_config_reports_clearly(tmp_path):

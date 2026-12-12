@@ -328,7 +328,19 @@ def _detect_recurring(txns: list[Transaction]) -> list[dict]:
         if len(items) < 2 or category not in RECURRING_CATEGORIES:  # F18: gate by category
             continue
         amounts = [t.amount for t in items]
-        if max(amounts) > min(amounts) * Decimal("1.15"):  # amount stability
+        last = amounts[-1]
+        run = 1  # trailing charges at the latest price
+        while run < len(amounts) and amounts[-run - 1] == last:
+            run += 1
+        before = amounts[:-run]
+        previous_price = None
+        if max(amounts) <= min(amounts) * Decimal("1.15"):  # amount stability
+            if before and last > before[-1]:
+                previous_price = before[-1]
+        elif (before and max(before) <= min(before) * Decimal("1.15")
+              and before[-1] < last <= median(before) * Decimal("1.6")):  # a price rise, not noise
+            previous_price = before[-1]
+        else:
             continue
         gaps = [(b.date - a.date).days for a, b in zip(items, items[1:])]
         med = median(gaps)
@@ -343,7 +355,8 @@ def _detect_recurring(txns: list[Transaction]) -> list[dict]:
         latest = items[-1]
         found.append({"name": name, "category": category, "frequency": freq, "amount": latest.amount,
                       "monthly_cost": q2(latest.amount * per_month), "last_charged": latest.date,
-                      "account_id": latest.account_id, "count": len(items), "txns": items})
+                      "account_id": latest.account_id, "count": len(items), "txns": items,
+                      "previous_price": previous_price, "first_charged": items[0].date})
     return sorted(found, key=lambda s: s["monthly_cost"], reverse=True)
 
 
@@ -376,6 +389,9 @@ def find_subscriptions(ctx: Ctx) -> dict:
             "last_charged": f.day(s["last_charged"], f"{s['name']} last charged"),
             "in_overlap": any(s["name"] in o["services"] for o in overlaps),
             "account_id": s["account_id"],
+            **({"price_rise": {"from": f.money(s["previous_price"], f"{s['name']} previous price"),
+                               "to": f.money(s["amount"], f"{s['name']} new price")}}
+               if s["previous_price"] is not None else {}),
         } for s in subs],
         "total_monthly": f.money(total, "all recurring payments per month"),
         "total_yearly": f.money(total * 12, "all recurring payments per year"),

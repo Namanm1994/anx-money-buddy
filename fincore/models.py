@@ -91,6 +91,11 @@ class Statement:
     reconciled: bool | None = None
     reconcile_gap: Decimal | None = None
     warnings: list[str] = field(default_factory=list)
+    # card statements only (printed on every card statement): payment due date, minimum due, credit limit.
+    # Total amount due = closing_balance.
+    due_date: date | None = None
+    min_due: Decimal | None = None
+    credit_limit: Decimal | None = None
 
     @property
     def period_label(self) -> str:

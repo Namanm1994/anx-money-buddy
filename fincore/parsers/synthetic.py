@@ -10,6 +10,9 @@ deliberately simple so the hosted demo works before real bank formats (P3).
     PERIOD: 2026-06-01 TO 2026-06-30
     OPENING BALANCE: 85,000.00       (card: previous amount due)
     CLOSING BALANCE: 92,113.00       (card: total amount due)
+    PAYMENT DUE DATE: 2026-07-18     (card only, optional)
+    MINIMUM AMOUNT DUE: 4,605.65     (card only, optional)
+    CREDIT LIMIT: 2,00,000.00        (card only, optional)
     TXN | 2026-06-01 | UPI/.../SPOTIFY/spotify@ybl/Payment | 119.00 |
     TXN | 2026-06-02 | NEFT SALARY ACME LTD |  | 1,20,000.00
 """
@@ -75,6 +78,16 @@ class SyntheticParser(StatementParser):
             opening_balance=to_decimal(fields.get("OPENING BALANCE")),
             closing_balance=to_decimal(fields.get("CLOSING BALANCE")),
         )
+        if kind == AccountKind.CARD:
+            try:
+                due = fields.get("PAYMENT DUE DATE")
+                stmt.due_date = date.fromisoformat(due.strip()) if due else None
+            except ValueError as exc:
+                raise ParseError("bad PAYMENT DUE DATE") from exc
+            if fields.get("MINIMUM AMOUNT DUE"):
+                stmt.min_due = to_decimal(fields["MINIMUM AMOUNT DUE"])
+            if fields.get("CREDIT LIMIT"):
+                stmt.credit_limit = to_decimal(fields["CREDIT LIMIT"])
         for d, desc, debit, credit in rows:
             debit_amt, credit_amt = to_decimal(debit), to_decimal(credit)
             if (debit_amt > 0) == (credit_amt > 0):

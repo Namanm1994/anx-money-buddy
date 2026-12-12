@@ -5,50 +5,29 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { api, num, type Fact } from '@/lib/api'
 import { StatementsCard } from './Statements'
-import { CategoryPie, type PieSlice } from '@/components/CategoryPie'
-import type { ReactNode } from 'react'
+import { Subscriptions } from './Subscriptions'
+import { Compare } from './Compare'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const compact = (v: number) => (Math.abs(v) >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : Math.abs(v) >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`)
 const tooltipStyle = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }
 
-function Tile({ label, fact, hint }: { label: string; fact?: Fact; hint?: string }) {
-  return (
-    <Card>
-      <CardHeader className="pb-1"><CardDescription>{label}</CardDescription></CardHeader>
-      <CardContent><div className="text-2xl font-semibold tabular-nums">{fact?.display ?? '–'}</div>{hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}</CardContent>
-    </Card>
-  )
-}
-
-export function Overview({ version, top }: { version: number; top?: ReactNode }) {
+/** Details tab (Dec 12 redesign): everything that is not a headline action lives here. */
+export function Details({ version }: { version: number }) {
   const [period, setPeriod] = useState('all')
   const [coverage, setCoverage] = useState<any>(null)
   const [flow, setFlow] = useState<any>(null)
   const [spend, setSpend] = useState<any>(null)
   const [drill, setDrill] = useState<{ category: string; data: any } | null>(null)
-  const [pie, setPie] = useState<any>(null)
-  const [colorOrder, setColorOrder] = useState<string[]>([])
-  const [selected, setSelected] = useState<string | null>(null)
 
   useEffect(() => {
     api.tool('list_data_coverage').then(setCoverage)
-    // stable colour order: the all-months ranking, so a category keeps its colour when the period changes
-    api.categoryPie('all').then((p: any) => setColorOrder(p.slices.map((s: PieSlice) => s.category).filter((c: string) => c !== 'Other')))
   }, [version])
   useEffect(() => {
     api.tool('get_cash_flow', { period }).then(setFlow)
     api.tool('get_spend_summary', { period }).then(setSpend)
-    api.categoryPie(period).then(setPie)
     setDrill(null)
-    setSelected(null)
   }, [period, version])
-
-  const onSlice = (s: PieSlice) => {
-    setSelected(s.category)
-    if (s.category === 'Other') setDrill(null)
-    else openDrill(s.category)
-  }
 
   const openDrill = async (category: string) => {
     const data = await api.tool('get_transactions', { category, month: period === 'all' ? undefined : period, limit: 50 })
@@ -78,18 +57,6 @@ export function Overview({ version, top }: { version: number; top?: ReactNode })
         <div key={i} className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"><AlertTriangle className="size-4" />{w}</div>
       ))}
 
-      {/* V1 */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Tile label="Income" fact={flow?.income} />
-        <Tile label="Spending" fact={flow?.spend} hint="Card bills are not counted twice" />
-        <Tile label="Saved" fact={flow?.saved} />
-        <Tile label="Savings rate" fact={flow?.savings_rate} />
-      </div>
-
-      {top}
-
-      <CategoryPie slices={pie?.slices ?? []} total={pie?.total_spend} order={colorOrder} selected={selected} onSelect={onSlice} />
-
       <div className="grid gap-4 lg:grid-cols-2">
         {/* V3 */}
         <Card>
@@ -113,7 +80,7 @@ export function Overview({ version, top }: { version: number; top?: ReactNode })
 
         {/* V2 */}
         <Card>
-          <CardHeader><CardTitle>Spending by category</CardTitle><CardDescription>Click a bar to see its transactions. Total {spend?.total_spend?.display}.</CardDescription></CardHeader>
+          <CardHeader><CardTitle>Every category</CardTitle><CardDescription>Click a bar to see its transactions. Total {spend?.total_spend?.display}.</CardDescription></CardHeader>
           <CardContent style={{ height: Math.max(240, catRows.length * 28 + 20) }}>
             <ResponsiveContainer>
               <BarChart data={catRows} layout="vertical" margin={{ left: 8, right: 16 }}>
@@ -146,6 +113,10 @@ export function Overview({ version, top }: { version: number; top?: ReactNode })
           </CardContent>
         </Card>
       )}
+      <h3 className="pt-2 text-lg font-semibold">Subscriptions</h3>
+      <Subscriptions version={version} />
+      <h3 className="pt-2 text-lg font-semibold">Month vs month</h3>
+      <Compare version={version} />
       <StatementsCard version={version} />
     </div>
   )

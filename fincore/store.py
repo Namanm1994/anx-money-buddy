@@ -20,7 +20,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS statements (
   file_id TEXT PRIMARY KEY, account_id TEXT, account_kind TEXT, institution TEXT,
   period_start TEXT, period_end TEXT, opening TEXT, closing TEXT, source TEXT,
-  format_id TEXT, reconciled INTEGER, gap TEXT, txn_count INTEGER
+  format_id TEXT, reconciled INTEGER, gap TEXT, txn_count INTEGER,
+  due_date TEXT, min_due TEXT, credit_limit TEXT
 );
 CREATE TABLE IF NOT EXISTS transactions (
   id TEXT PRIMARY KEY, file_id TEXT, account_id TEXT, account_kind TEXT, date TEXT,
@@ -51,6 +52,11 @@ class Store:
         self._lock = threading.RLock()
         with self._lock:
             self._conn.executescript(SCHEMA)
+            have = {r[1] for r in self._conn.execute("PRAGMA table_info(statements)")}
+            for col in ("due_date", "min_due", "credit_limit"):  # migrate older local DBs
+                if col not in have:
+                    self._conn.execute(f"ALTER TABLE statements ADD COLUMN {col} TEXT")
+            self._conn.commit()
         self.token_map = TokenMap()
         self.token_map.load(self._rows("SELECT key, token FROM token_map"))
 
@@ -108,14 +114,17 @@ class Store:
                 )
                 added += 1
             self._conn.execute(
-                "INSERT OR REPLACE INTO statements VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO statements VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (stmt.file_id, stmt.account_id, str(stmt.account_kind), stmt.institution,
                  stmt.period_start.isoformat(), stmt.period_end.isoformat(),
                  str(stmt.opening_balance) if stmt.opening_balance is not None else None,
                  str(stmt.closing_balance) if stmt.closing_balance is not None else None,
                  stmt.source, stmt.format_id,
                  None if stmt.reconciled is None else int(stmt.reconciled),
-                 str(stmt.reconcile_gap) if stmt.reconcile_gap is not None else None, added),
+                 str(stmt.reconcile_gap) if stmt.reconcile_gap is not None else None, added,
+                 stmt.due_date.isoformat() if stmt.due_date else None,
+                 None if stmt.min_due is None else str(stmt.min_due),
+                 None if stmt.credit_limit is None else str(stmt.credit_limit)),
             )
             self._conn.commit()
         self.save_token_map()
@@ -123,9 +132,10 @@ class Store:
 
     def statements(self) -> list[dict]:
         cols = ["file_id", "account_id", "account_kind", "institution", "period_start", "period_end",
-                "opening", "closing", "source", "format_id", "reconciled", "gap", "txn_count"]
+                "opening", "closing", "source", "format_id", "reconciled", "gap", "txn_count",
+                "due_date", "min_due", "credit_limit"]
         out = []
-        for r in self._rows("SELECT * FROM statements ORDER BY account_id, period_start"):
+        for r in self._rows(f"SELECT {', '.join(cols)} FROM statements ORDER BY account_id, period_start"):
             d = dict(zip(cols, r))
             d["reconciled"] = None if d["reconciled"] is None else bool(d["reconciled"])
             out.append(d)

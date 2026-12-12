@@ -1,0 +1,67 @@
+"""Home "money check-up" (Dec 12 redesign): statement-only metrics, exact facts."""
+from datetime import date
+from decimal import Decimal
+
+from fincore.facts import FactSheet
+from fincore.home import home_summary
+from fincore.parsers import parse_text
+from fincore.sample_data import generate
+from fincore.serialize import statement_from_dict, statement_to_dict
+from fincore.store import Store
+
+TODAY = date(2026, 12, 12)
+
+
+def test_card_statement_fields_parse_and_survive_the_sandbox_round_trip():
+    card_text = next(t for n, t in generate() if n.startswith("card_") and "2026-11" in n)
+    st = parse_text(card_text, "f")
+    assert st.due_date == date(2026, 12, 18) and st.credit_limit == Decimal("200000.00") and st.min_due > 0
+    back = statement_from_dict(statement_to_dict(st), "f")
+    assert (back.due_date, back.min_due, back.credit_limit) == (st.due_date, st.min_due, st.credit_limit)
+
+
+def test_card_dues_days_left_and_status(sample_store):
+    h = home_summary(sample_store, FactSheet(), TODAY)
+    card = h["card_dues"][0]
+    assert card["account_id"] == "CARD_9012" and card["due_date"]["value"] == "2026-12-18"
+    assert card["days_left"]["value"] == "6" and card["status"] == "soon"
+    assert home_summary(sample_store, FactSheet(), date(2026, 12, 20))["card_dues"][0]["status"] == "overdue"
+
+
+def test_fees_headline_cushion_and_changes(sample_store):
+    h = home_summary(sample_store, FactSheet(), TODAY)
+    assert Decimal(h["fees"]["total"]["value"]) == Decimal("910.00")  # late fee + GST + fuel surcharge
+    assert h["headline"]["month"]["value"] == "2026-11"
+    left = Decimal(h["headline"]["left_after_spending"]["value"])
+    assert left == Decimal(h["headline"]["income"]["value"]) - Decimal(h["headline"]["spend"]["value"])
+    assert h["headline"]["vs_usual_direction"] in ("up", "down", "same")
+    assert Decimal(h["cushion"]["months"]["value"]) > 0 and h["cushion"]["target_months"] == 6
+    assert 1 <= len(h["changes"]) <= 3
+
+
+def test_subscriptions_exclude_rent_and_flag_price_rises(sample_store):
+    subs = home_summary(sample_store, FactSheet(), TODAY)["subscriptions"]
+    names = [s["name"] for s in subs["top"]]
+    assert "Rent" not in names and "LIC" not in names
+    assert any(p["name"] == "Spotify" and p["from"]["value"] == "119.00" and p["to"]["value"] == "139.00"
+               for p in subs["price_rises"])
+    assert subs["overlaps"]
+
+
+def test_empty_store():
+    assert home_summary(Store(), FactSheet(), TODAY) == {"empty": True}
+
+
+def test_checkup_is_app_only_tool(settings, sample_store):
+    import asyncio
+    from fastmcp import Client
+    from fincore.sample_data import SAMPLE_PROFILE
+    from fincore.server.mcp_server import build_mcp
+    from fincore.server.sessions import Session
+    sess = Session("t", sample_store, SAMPLE_PROFILE)
+
+    async def names(**kw):
+        async with Client(build_mcp(settings, lambda: sess, **kw)) as c:
+            return {t.name for t in await c.list_tools()}
+    assert "get_money_checkup" not in asyncio.run(names())
+    assert "get_money_checkup" in asyncio.run(names(facts_provider=lambda: FactSheet(), internal=True))
