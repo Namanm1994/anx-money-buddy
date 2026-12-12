@@ -215,7 +215,9 @@ def test_names_revealed_locally_but_llm_sees_tokens(store, settings, scripted):
     tok = store.transactions()[0].description
     m = re.search(r"\[PERSON_\d+\]", tok)
     assert m, tok
-    llm = scripted([LLMResponse(f"You paid {m.group(0)} for rent.")])
+    # the model must have seen the token in a tool result this turn (output guard: no invented tokens)
+    llm = scripted([LLMResponse(None, [ToolCall("t1", "get_transactions", {"search": m.group(0)})]),
+                    LLMResponse(f"You paid {m.group(0)} for rent.")])
     res = run_chat_turn(store, llm, "who did I pay?", settings)
     assert "Ravi Kumar" in res.answer
     assert "RAVI" not in json.dumps(res.trace).upper()
