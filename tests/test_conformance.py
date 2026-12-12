@@ -259,7 +259,7 @@ def test_d23_trace_shows_model_never_keys(sample_store, settings, monkeypatch):
     pool = ProviderPool([Route("t", "https://t.test/v1", "m1", "KEY_T")],
                         transport=httpx.MockTransport(lambda r: httpx.Response(
                             200, json={"choices": [{"message": {"content": "Hi."}}]})))
-    res = run_chat_turn(sample_store, PooledClient(pool), "hi", settings)
+    res = run_chat_turn(sample_store, PooledClient(pool), "how am I doing?", settings)
     assert res.model == "t:m1" and res.trace[0]["model"] == "t:m1"
     assert "sk-live" not in json.dumps(res.to_dict())
 

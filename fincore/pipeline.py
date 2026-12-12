@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 
 from fincore.categorize import categorize_all
+from fincore.input_guard import neutralise
 from fincore.models import AccountKind, Direction, Statement
 from fincore.money import ZERO
 from fincore.parsers import parse_text
@@ -75,8 +76,13 @@ def ingest_statement(store: Store, stmt: Statement, profile: Profile) -> IngestR
     reconcile(stmt)
     categorize_all(stmt.transactions)  # on RAW descriptions (F8)
     redactor = redactor_for(store, profile)
+    filtered = 0
     for t in stmt.transactions:
-        t.description = redactor.redact(t.description)
+        t.description, hit = neutralise(redactor.redact(t.description))  # indirect prompt injection
+        filtered += hit
+    if filtered:
+        stmt.warnings.append(f"{filtered} transaction description(s) contained instruction-like text; "
+                             "it was replaced with [FILTERED] before storage.")
     base.transactions = store.add_statement(stmt)
     base.reconciled = stmt.reconciled
     base.gap = str(stmt.reconcile_gap) if stmt.reconcile_gap is not None else None

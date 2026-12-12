@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_APP_NAME = "anx-money-buddy"
-PROMPT_VERSION = "2026-12-12.1"  # bump when any LLM prompt changes (cache key, F15)
+PROMPT_VERSION = "2026-12-12.2"  # bump when any LLM prompt changes (cache key, F15)
 
 
 class Settings(BaseSettings):
@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     chat_max_llm_calls: int = 6
     chat_max_seconds: float = 45.0
     chat_max_rows: int = 20
+    chat_max_input_chars: int = 500  # input guard: longer chat messages are refused before any LLM call
 
     # Hosted protection (D18)
     basic_auth_user: str = ""
