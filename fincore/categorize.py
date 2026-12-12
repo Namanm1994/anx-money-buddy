@@ -224,7 +224,7 @@ def missing_card_warnings(txns: list[Transaction], card_accounts: set[str]) -> l
             if last4 is None or last4 not in have:
                 missing[key] = missing.get(key, 0) + 1
     return [
-        f"Payments to card {'••' + k if k != 'unknown' else '(unidentified)'} found but no statements for it: "
+        f"Payments to card {'CARD_' + k if k != 'unknown' else '(unidentified)'} found but no statements for it: "
         "that card's spending is not in the totals." for k in sorted(missing)
     ]
 
