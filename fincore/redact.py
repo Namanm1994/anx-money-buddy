@@ -14,13 +14,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from fincore.categorize import PERSONISH, business_hint, is_merchant_vpa, match_merchant, parse_upi
+from fincore.categorize import (PERSONISH, business_hint, is_merchant_vpa, is_merchant_vpa_pattern, match_merchant,
+                                parse_upi)
 
 TOKEN_RE = re.compile(r"\[(?:[A-Z]+)(?:_\d+)?\]")
 
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("EMAIL", re.compile(r"\b[\w.+-]+@[\w-]+\.[A-Za-z][\w.]*\b")),
-    ("UPI", re.compile(r"\b[\w.\-]{2,}@[A-Za-z]{2,}\b")),
+    ("UPI", re.compile(r"\b[\w.]{2,}@[A-Za-z]{2,}\b")),  # no hyphen: HDFC writes UPI-<payee>-<vpa>
     ("IBAN", re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")),
     ("PAN", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")),
     ("IFSC", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b")),
@@ -114,7 +115,11 @@ class Redactor:
         return "/".join(["UPI", "[REF]" if upi["ref"] else "", payee_out, vpa_out] + ([note] if note else []))
 
     def _redact_bank_transfer(self, text: str) -> str:
-        if not re.match(r"^(NEFT|IMPS|RTGS|SEPA)", text.strip(), re.I):
+        if re.match(r"^SEPA-", text.strip(), re.I):  # SEPA-<counterparty>-<purpose>: only the party can be a person
+            head, _, rest = text.strip()[5:].partition("-")
+            party = self.map.token("PERSON", head) if _looks_like_person(head) else head
+            return "SEPA-" + party + ("-" + rest if rest else "")
+        if not re.match(r"^(NEFT|IMPS|RTGS)", text.strip(), re.I):
             return text
         parts = re.split(r"([-/])", text)
         return "".join(self.map.token("PERSON", p) if _looks_like_person(p) else p for p in parts)
@@ -127,7 +132,8 @@ class Redactor:
                 if v:
                     text = re.sub(re.escape(v), lambda m, k=kind: self.map.token(k, m.group(0)), text, flags=re.I)
         for kind, pattern in PATTERNS:
-            text = pattern.sub(lambda m, k=kind: self.map.token(k, m.group(0)), text)
+            text = pattern.sub(lambda m, k=kind: m.group(0) if k == "UPI" and is_merchant_vpa_pattern(m.group(0))
+                               else self.map.token(k, m.group(0)), text)
         return text
 
     def redact(self, text: str) -> str:

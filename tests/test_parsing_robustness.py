@@ -183,3 +183,14 @@ def test_reconcile_still_catches_ocr_misreads():
     st = parse_text(text, "f")
     reconcile(st)
     assert any("direction guessed" in w or "reconcile" in w for w in st.warnings) or st.reconciled is not True
+
+
+def test_redaction_keeps_merchants_and_purpose_but_hides_people():
+    from fincore.redact import Redactor
+    r = Redactor()
+    hdfc_upi = r.redact("UPI-SWIGGY-SWIGGY@ICICI-ICIC0DC0099-615234567890-PAYMENT FROM PHONE")
+    assert "SWIGGY@ICICI" in hdfc_upi and "615234567890" not in hdfc_upi
+    person_upi = r.redact("UPI-RAHUL K-rahul.k@okicici-ICIC0DC0099-615234567890-DINNER")
+    assert "rahul.k@okicici" not in person_upi
+    sepa = r.redact("SEPA-Max Mustermann-Miete Juni")
+    assert "Mustermann" not in sepa and sepa.endswith("Miete Juni")
