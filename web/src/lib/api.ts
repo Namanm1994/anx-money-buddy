@@ -81,6 +81,30 @@ export const api = {
     Array.from(files).forEach((f) => fd.append('files', f))
     return req<{ results: IngestResult[] }>('POST', '/api/upload', undefined, fd)
   },
+  /** One file, with upload progress (0-100) while it is being sent. The server then parses it; that part
+   *  has no percentage, so the caller shows it as "reading". Categorisation is left to categorize(). */
+  uploadOne: (file: File, onSent: (pct: number) => void, onReading: () => void) =>
+    new Promise<{ results: IngestResult[] }>((resolve, reject) => {
+      const fd = new FormData()
+      fd.append('files', file)
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', '/api/upload?categorize=false')
+      xhr.withCredentials = true
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onSent(Math.round((e.loaded / e.total) * 100)) }
+      xhr.upload.onload = () => { onSent(100); onReading() }
+      xhr.onload = () => {
+        let body: any = null
+        try { body = JSON.parse(xhr.responseText) } catch { /* not json */ }
+        if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body)
+        else {
+          const d = body?.detail
+          reject(new ApiError(xhr.status, typeof d === 'string' ? d : d ? JSON.stringify(d) : (xhr.statusText || 'Upload failed')))
+        }
+      }
+      xhr.onerror = () => reject(new ApiError(0, 'Could not reach the app. Is it still running?'))
+      xhr.send(fd)
+    }),
+  categorize: () => req<{ categorize: unknown }>('POST', '/api/categorize'),
   deleteData: () => req<{ deleted: boolean }>('DELETE', '/api/data'),
   statements: () => req<{ statements: Record<string, string | number | boolean | null>[] }>('GET', '/api/statements'),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

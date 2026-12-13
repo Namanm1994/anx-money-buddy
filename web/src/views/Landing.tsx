@@ -8,6 +8,7 @@ import { GmailConnect } from './GmailConnect'
 import { AskBox } from './Chat'
 import { PrivacySteps } from '@/components/PrivacySteps'
 import { BrandMark } from '@/components/BrandMark'
+import { UploadProgress, type UploadProgressState } from '@/components/UploadProgress'
 
 const GMAIL_HOSTED_NOTE = 'Gmail Connect is available only when you run the app locally, not in the hosted version.'
 
@@ -19,15 +20,47 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
   const [results, setResults] = useState<IngestResult[] | null>(null)
   const [error, setError] = useState('')
   const [gmail, setGmail] = useState(false)
+  const [progress, setProgress] = useState<UploadProgressState | null>(null)
   const hosted = meta.mode === 'hosted'
 
   const run = async (label: string, fn: () => Promise<{ results: IngestResult[] }>) => {
-    setBusy(label); setError('')
+    setBusy(label); setError(''); setResults(null)
+    if (label === 'sample') setProgress({ phase: 'sample', index: 0, names: [], sentPct: 0, done: [], startedAt: Date.now() })
     try {
       const r = await fn()
       setResults(r.results)
       if (r.results.some((x) => x.status === 'added')) onLoaded()
-    } catch (e) { setError((e as Error).message) } finally { setBusy(null) }
+    } catch (e) { setError((e as Error).message) } finally { setBusy(null); setProgress(null) }
+  }
+
+  /** Files one at a time, so the progress shown is real; categorisation once at the end. */
+  const uploadFiles = async (list: FileList) => {
+    const files = Array.from(list)
+    const names = files.map((f) => f.name)
+    const done: IngestResult[] = []
+    setBusy('upload'); setError(''); setResults(null)
+    try {
+      for (let i = 0; i < files.length; i++) {
+        setProgress({ phase: 'sending', index: i, names, sentPct: 0, done: [...done], startedAt: Date.now() })
+        try {
+          const r = await api.uploadOne(
+            files[i],
+            (pct) => setProgress((p) => (p && p.index === i && p.phase === 'sending' ? { ...p, sentPct: pct } : p)),
+            () => setProgress((p) => (p && p.index === i ? { ...p, phase: 'reading', startedAt: Date.now() } : p)),
+          )
+          done.push(...r.results.map((x) => ({ ...x, name: x.name ?? files[i].name })))
+        } catch (e) {
+          done.push({ name: files[i].name, file_id: '', status: 'error', account_id: '', period: '', transactions: 0,
+                      reconciled: null, gap: null, warnings: [], error: (e as Error).message })
+        }
+        setResults([...done])
+      }
+      if (done.some((x) => x.status === 'added')) {
+        setProgress({ phase: 'sorting', index: files.length, names, sentPct: 100, done: [...done], startedAt: Date.now() })
+        try { await api.categorize() } catch { /* best effort: rows stay Uncategorised, as before */ }
+        onLoaded()
+      }
+    } finally { setBusy(null); setProgress(null) }
   }
 
   const sample = <Button size="lg" variant={hosted ? 'default' : 'outline'} disabled={!!busy} onClick={() => run('sample', api.sample)}><Sparkles className="size-4" /> Try with sample data</Button>
@@ -52,7 +85,7 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
       <div className="mt-8 flex flex-wrap gap-3">
         {hosted ? <>{sample}{upload}{mail}</> : <>{upload}{mail}{sample}</>}
         <input ref={fileRef} type="file" multiple accept=".pdf,.csv,.txt" className="hidden"
-          onChange={(e) => e.target.files?.length && run('upload', () => api.upload(e.target.files!))} />
+          onChange={(e) => { if (e.target.files?.length) { void uploadFiles(e.target.files); e.target.value = '' } }} />
       </div>
       {hosted && (
         <p role="note" className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
@@ -72,7 +105,8 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
           : <AskBox onAsk={onQueue} placeholder="e.g. Where am I leaking money?" />}
       </div>
       <p className="mt-3 text-xs text-muted-foreground">{meta.upload_notice}</p>
-      {busy && <p className="mt-4 text-sm text-muted-foreground">Working…</p>}
+      {progress && <UploadProgress p={progress} />}
+      {busy && !progress && <p className="mt-4 text-sm text-muted-foreground">Working…</p>}
       {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
       {gmail && <div className="mt-6"><GmailConnect onDone={onLoaded} /></div>}
       {results && <div className="mt-6"><IngestResults results={results} /></div>}

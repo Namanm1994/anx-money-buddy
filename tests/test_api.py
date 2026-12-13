@@ -103,3 +103,19 @@ def test_upload_without_sandbox_config_reports_clearly(tmp_path):
 
 def test_default_sandbox_is_local_subprocess_after_d22_tripwire():
     assert Settings(_env_file=None).sandbox_mode == "local-subprocess"
+
+
+def test_one_file_at_a_time_upload_then_categorize_once(local):
+    """The web app's progress bar sends files one by one with categorize=false, then calls /api/categorize."""
+    (n1, t1), (n2, t2) = generate()[0], generate()[1]
+    r1 = local.post("/api/upload?categorize=false", files=[("files", (n1, t1.encode(), "text/plain"))]).json()
+    r2 = local.post("/api/upload?categorize=false", files=[("files", (n2, t2.encode(), "text/plain"))]).json()
+    assert r1["results"][0]["status"] == r2["results"][0]["status"] == "added"
+    assert r1["categorize"] is None and r2["categorize"] is None      # not run per file
+    assert local.post("/api/categorize").json()["categorize"] is not None
+    assert len(local.get("/api/statements").json()["statements"]) == 2  # the second file did not wipe the first
+
+
+def test_categorize_with_no_data_is_a_no_op(local):
+    local.delete("/api/data")
+    assert local.post("/api/categorize").json() == {"categorize": None}
