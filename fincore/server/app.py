@@ -103,7 +103,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(429, str(exc), headers={"Retry-After": str(exc.retry_after)}) from exc
 
     def guard_names(s: Session) -> list[str]:
-        return s.profile.names
+        """Profile names plus names learned from statement headers (kept in the session's token map)."""
+        learned = [k.split(":", 1)[1] for k in s.store.token_map.tokens if k.startswith("NAME:")]
+        return list(s.profile.names) + [n for n in learned if n not in s.profile.names]
 
     def categorize_after_ingest(request: Request, s: Session) -> dict | None:
         """D6 fallback after every ingest: unique unknown merchants -> one guarded LLM call. Best effort;

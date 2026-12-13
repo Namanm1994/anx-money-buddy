@@ -27,7 +27,15 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("IFSC", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b")),
     ("AADHAAR", re.compile(r"\b\d{4}[ -]\d{4}[ -]\d{4}\b")),
     ("CARD", re.compile(r"\b\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{1,7}\b|\b\d{15,16}\b")),
-    ("PHONE", re.compile(r"(?:\+91[\s-]?)\b[6-9]\d{9}\b|\b[6-9]\d{9}\b")),
+    ("PHONE", re.compile(r"\+\d{1,3}[\s-]?\(?\d{1,4}\)?(?:[\s-]?\d){6,11}\b"  # +CC any country, spaced or not
+                         r"|(?<!\d)[6-9]\d{4}[\s-]\d{5}(?!\d)|\b[6-9]\d{9}\b")),
+    # number after an A/c label, also when masked ("A/c No: XXXXXXXX7731", "Account Number 50100123454821")
+    ("ACCT", re.compile(r"((?i:\b(?:a/c|acct|account|kontonummer|konto-nr|n[°o]\s*de\s*compte))\.?\s*"
+                        r"(?i:no|number|num|nr)?\.?\s*[:#\-]?\s*)([X*\dx][X*\dx \-]{4,22}\d)\b")),
+    # masked card numbers: 4315XXXXXXXX2208, 000485498XXXXXX1234, 4893 77XX XXXX 9012
+    ("CARD", re.compile(r"\b\d{4,9}[Xx*]{4,8}\d{4}\b|\b\d{4} ?\d{2}[Xx*]{2} ?[Xx*]{4} ?\d{4}\b")),
+    # title + block-letter name: "MR NAMAN MEHTA", "SMT A K SHARMA"
+    ("NAME", re.compile(r"\b(?:MR|MRS|MS|MISS|SHRI|SMT|KUMARI)\.?\s+[A-Z][A-Z.]*(?:\s+[A-Z][A-Z.]*){0,3}\b")),
     ("REF", re.compile(r"\b\d{12}\b")),
     ("ACCT", re.compile(r"\b\d{9,18}\b")),
 ]
@@ -41,6 +49,19 @@ _NON_PERSON_WORDS = {
     "MARKT", "LASTSCHRIFT", "GUTSCHRIFT", "UEBERWEISUNG", "DAUERAUFTRAG", "ENTGELT", "ZINSEN", "VIREMENT",
     "PRELEVEMENT", "RECIBO", "TRANSFERENCIA", "OVERBOEKING", "INCASSO",
 }
+
+
+def _sub(token_map: "TokenMap", kind: str, m: re.Match) -> str:
+    """Token for a match; a pattern with two groups keeps its label (group 1) and tokenises group 2."""
+    if kind == "UPI" and is_merchant_vpa_pattern(m.group(0)):
+        return m.group(0)
+    if m.re.groups == 2:
+        return m.group(1) + token_map.token(kind, m.group(2))
+    return token_map.token(kind, m.group(0))
+
+
+_TRANSFER_TO = re.compile(r"(\b(?:TRANSFER\s+TO|TRANSFER\s+FROM|TRF\s+TO|TRF\s+FROM|BY\s+TRANSFER|TO|FROM|SENT\s+TO|"
+                          r"RECEIVED\s+FROM)[\s:\-]+)([A-Z][A-Za-z]+(?: [A-Z][A-Za-z]+){1,3})")
 
 
 @dataclass
@@ -114,6 +135,14 @@ class Redactor:
         note = self._regex(upi.get("note") or "")
         return "/".join(["UPI", "[REF]" if upi["ref"] else "", payee_out, vpa_out] + ([note] if note else []))
 
+    def _redact_named_transfer(self, text: str) -> str:
+        """'TRANSFER TO RAHUL SHARMA', 'BY TRANSFER-ANITA DESAI', 'FROM PRIYA K': the words after a transfer verb
+        are a person unless they look like a business or a known merchant."""
+        def sub(m):
+            name = m.group(2)
+            return m.group(1) + (self.map.token("PERSON", name) if _looks_like_person(name) else name)
+        return _TRANSFER_TO.sub(sub, text)
+
     def _redact_bank_transfer(self, text: str) -> str:
         if re.match(r"^SEPA-", text.strip(), re.I):  # SEPA-<counterparty>-<purpose>: only the party can be a person
             head, _, rest = text.strip()[5:].partition("-")
@@ -132,14 +161,19 @@ class Redactor:
                 if v:
                     text = re.sub(re.escape(v), lambda m, k=kind: self.map.token(k, m.group(0)), text, flags=re.I)
         for kind, pattern in PATTERNS:
-            text = pattern.sub(lambda m, k=kind: m.group(0) if k == "UPI" and is_merchant_vpa_pattern(m.group(0))
-                               else self.map.token(k, m.group(0)), text)
+            text = pattern.sub(lambda m, k=kind: _sub(self.map, k, m), text)
+        return text
+
+    def _own_names(self, text: str) -> str:
+        for name_re in self._name_res:
+            text = name_re.sub(lambda m: self.map.token("NAME", m.group(0)), text)
         return text
 
     def redact(self, text: str) -> str:
         if not text:
             return text
+        text = self._own_names(text)  # the holder's own name first, so it is always [NAME_n] (guard learns it)
         upi = self._redact_upi(text)
         if upi is not None:
             return upi
-        return self._regex(self._redact_bank_transfer(text))
+        return self._regex(self._redact_named_transfer(self._redact_bank_transfer(text)))

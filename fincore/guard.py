@@ -19,11 +19,11 @@ log = logging.getLogger("fincore.guard")
 
 # Types the guard blocks on. REF/ACCT digit runs are included: a raw 9-18 digit
 # run in an outbound prompt is never legitimate (amounts are formatted with commas).
-GUARD_TYPES = {"EMAIL", "UPI", "PAN", "IFSC", "AADHAAR", "CARD", "PHONE", "REF", "ACCT"}
+GUARD_TYPES = {"EMAIL", "UPI", "PAN", "IFSC", "AADHAAR", "CARD", "PHONE", "REF", "ACCT", "IBAN", "NAME"}
 LABELS = {
     "EMAIL": "email address", "UPI": "UPI ID", "PAN": "PAN", "IFSC": "IFSC code",
     "AADHAAR": "Aadhaar number", "CARD": "card number", "PHONE": "phone number",
-    "REF": "reference number", "ACCT": "account number", "NAME": "personal name",
+    "REF": "reference number", "ACCT": "account number", "NAME": "personal name", "IBAN": "IBAN",
 }
 
 

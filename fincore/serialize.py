@@ -2,6 +2,7 @@
 untrusted: `statement_from_dict` re-validates every field before anything is normalised."""
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -22,6 +23,7 @@ def statement_to_dict(st: Statement) -> dict:
         "closing_balance": None if st.closing_balance is None else str(st.closing_balance),
         "format_id": st.format_id, "currency": st.currency,
         "warnings": [str(w)[:200] for w in st.warnings[:10]],
+        "holder_names": st.holder_names[:3],
         "due_date": st.due_date.isoformat() if st.due_date else None,
         "min_due": None if st.min_due is None else str(st.min_due),
         "credit_limit": None if st.credit_limit is None else str(st.credit_limit),
@@ -66,6 +68,10 @@ def statement_from_dict(d: dict, file_id: str) -> Statement:
         if not isinstance(warnings, list):
             raise SandboxOutputError("bad warnings")
         st.warnings = [str(w)[:200] for w in warnings[:10]]
+        names = d.get("holder_names") or []
+        if not isinstance(names, list):
+            raise SandboxOutputError("bad holder names")
+        st.holder_names = [n for n in (str(x)[:60] for x in names[:3]) if re.fullmatch(r"[A-Za-z][A-Za-z.' \-]{2,59}", n)]
         for v in (st.min_due, st.credit_limit):
             if v is not None and v < 0:
                 raise SandboxOutputError("negative card field")
