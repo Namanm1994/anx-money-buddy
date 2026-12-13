@@ -49,8 +49,12 @@ class Settings(BaseSettings):
     # Hosted protection (D18)
     basic_auth_user: str = ""
     basic_auth_password: str = ""
-    rate_limit_per_minute: int = 30
-    rate_limit_per_day: int = 2000
+    rate_limit_per_minute: int = 30      # LLM runs per session cookie per minute
+    rate_limit_per_day: int = 2000       # LLM runs site-wide per day
+    rate_limit_per_ip_minute: int = 60   # per client IP per minute (catches clients that drop the cookie)
+    rate_limit_per_ip_day: int = 300     # per client IP per day (one script can't burn the site budget)
+    # Proxies whose X-Forwarded-For is believed (comma list of IPs/CIDRs). Anything else is the client.
+    trusted_proxies: str = "127.0.0.1,::1"
 
     # Gmail (local only)
     gmail_credentials_path: Path = Path("credentials.json")
