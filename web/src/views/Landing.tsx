@@ -7,7 +7,7 @@ import { IngestResults } from './Statements'
 import { GmailConnect } from './GmailConnect'
 import { AskBox } from './Chat'
 
-const GMAIL_HOSTED_NOTE = 'Gmail connect is not provided for hosted version; Gmail Connect only provided for the local version'
+const GMAIL_HOSTED_NOTE = 'Gmail Connect is available only when you run the app locally, not in the hosted version.'
 
 export function Landing({ meta, onLoaded, queued, onQueue }: {
   meta: Meta; onLoaded: () => void; queued: string | null; onQueue: (q: string | null) => void
@@ -30,7 +30,15 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
 
   const sample = <Button size="lg" variant={hosted ? 'default' : 'outline'} disabled={!!busy} onClick={() => run('sample', api.sample)}><Sparkles className="size-4" /> Try with sample data</Button>
   const upload = <Button size="lg" variant={hosted ? 'outline' : 'default'} disabled={!!busy} onClick={() => fileRef.current?.click()}><FileUp className="size-4" /> Upload statements</Button>
-  const mail = <Button size="lg" variant="outline" disabled={!meta.features.gmail || !!busy} onClick={() => setGmail(true)} title={meta.features.gmail ? '' : GMAIL_HOSTED_NOTE}><Mail className="size-4" /> Connect Gmail</Button>
+  const mail = meta.features.gmail
+    ? <Button size="lg" variant="outline" disabled={!!busy} onClick={() => setGmail(true)}><Mail className="size-4" /> Connect Gmail</Button>
+    : <Button size="lg" variant="outline" disabled title={GMAIL_HOSTED_NOTE} className="h-auto py-1.5">
+        <Mail className="size-4" />
+        <span className="flex flex-col items-start leading-tight">
+          <span>Connect Gmail</span>
+          <span className="text-[11px] font-normal text-muted-foreground">Local version only</span>
+        </span>
+      </Button>
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-16">
@@ -44,7 +52,6 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
         <input ref={fileRef} type="file" multiple accept=".pdf,.csv,.txt" className="hidden"
           onChange={(e) => e.target.files?.length && run('upload', () => api.upload(e.target.files!))} />
       </div>
-      {!meta.features.gmail && <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><Mail className="size-3.5 shrink-0" />{GMAIL_HOSTED_NOTE}</p>}
       <div className="mt-6">
         <label className="mb-1.5 block text-sm text-muted-foreground">Optional: ask a question now. We'll answer it as soon as your statements are loaded.</label>
         {queued
