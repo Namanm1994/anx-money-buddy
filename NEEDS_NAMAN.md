@@ -10,6 +10,8 @@
 | Gmail | GCP project, OAuth Desktop client → `credentials.json`, bank sender addresses | repo root + `profile.local.toml` `[gmail] senders` |
 | Passwords | Profile values + per-bank password templates | `profile.local.toml` (copy `profile.example.toml`) |
 | Parsing (P3) | Pick first 2 bank formats; share 3-5 statements with hand-checked totals (P9) | add a `StatementParser` in `fincore/parsers/` and `register()` it |
+| Parsing samples | One redacted page of each ICICI/HDFC statement (and any European bank export) to tune the parsers built from published layouts | `tests/test_indian_banks.py`, `tests/test_european_banks.py` fixtures |
+| OCR | `pip install ".[ocr]"` for scanned PDFs (RapidOCR, local); optional `OCR_MODE=ollama` uses a local vision model | `.env` `OCR_*`; `fincore/ocr.py` |
 | CAS | Download CAS PDF; install `.[cas]` | `fincore/parsers/cas.py` (mapping done, unit-tested) |
 | Data (P8) | Synthetic dataset decisions (accounts, months, planted problems) | `fincore/sample_data.py` is a working stub (6 months, 2 accounts, planted issues) |
 | Privacy (D15/N3) | Full PII list + leak test on real data; third-party names in narrations | `fincore/redact.py`, `tests/test_redaction_guard.py` |

@@ -34,6 +34,7 @@ from string import Formatter
 DEFAULT_TEMPLATES = [
     "{first4_upper}{dob_ddmm}", "{first4_lower}{dob_ddmm}", "{dob_ddmmyyyy}", "{pan}",
     "{pan_lower}", "{first4_upper}{card_last4}", "{first4_lower}{card_last4}",
+    "{customer_id}",  # HDFC savings e-statements are locked with the customer ID
 ]
 
 
@@ -43,6 +44,7 @@ class Profile:
     dob: date | None = None
     pan: str = ""
     card_last4: list[str] = field(default_factory=list)
+    customer_ids: list[str] = field(default_factory=list)
     phones: list[str] = field(default_factory=list)
     emails: list[str] = field(default_factory=list)
     password_templates: dict[str, list[str]] = field(default_factory=dict)
@@ -60,9 +62,13 @@ def load_profile(path: Path) -> Profile:
     dob = p.get("dob")
     if isinstance(dob, str):
         dob = date.fromisoformat(dob)
+    names = p.get("names", [])
+    if isinstance(names, str):  # names = "Full Name" instead of ["Full Name"]: one name, not its letters
+        names = [names]
     return Profile(
-        names=list(p.get("names", [])), dob=dob, pan=str(p.get("pan", "")),
+        names=[str(n) for n in names], dob=dob, pan=str(p.get("pan", "")),
         card_last4=[str(c) for c in p.get("card_last4", [])],
+        customer_ids=[str(c) for c in p.get("customer_ids", [])],
         phones=[str(x) for x in p.get("phones", [])], emails=list(p.get("emails", [])),
         password_templates={k: list(v) for k, v in raw.get("passwords", {}).items()},
         gmail_senders=list(raw.get("gmail", {}).get("senders", [])),
@@ -78,6 +84,7 @@ def _variables(profile: Profile) -> dict[str, list[str]]:
         "pan": [profile.pan.upper()] if profile.pan else [],
         "pan_lower": [profile.pan.lower()] if profile.pan else [],
         "card_last4": profile.card_last4,
+        "customer_id": profile.customer_ids,
     }
     if profile.dob:
         d = profile.dob

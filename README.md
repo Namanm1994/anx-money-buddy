@@ -23,6 +23,16 @@ MCP clients ──/mcp──────┘   parse → categorise →  └─�
   never leave the machine) → decrypted bytes parsed **inside the Sandcovery sandbox** by the parser registry
   (`fincore/parsers/`, packaged by `scripts/build_sandbox_bundle.py`) → returned rows re-validated → reconcile
   (per-kind formula; failures stay in totals with a red badge) → categorise on raw text → redact → store.
+- **Supported statements:** ICICI and HDFC savings accounts and credit cards (PDF); Deutsche Bank, ING (DE/NL),
+  Commerzbank, BNP Paribas, Santander (ES), N26 and Revolut exports (CSV; German bank PDFs too); any bank's
+  CAMT.053 XML or MT940 file; and any CSV whose columns can be found by name (EN/DE/FR/ES/NL/IT). Built from the
+  banks' published layouts and tested on synthetic files: send redacted real samples to tune them. Parsers that
+  read balances use the running balance to choose each row's direction and amount, and the printed summary
+  totals are cross-checked; any mismatch shows as a warning, never a silent guess.
+- **Scanned PDFs (OCR fallback):** pages with no text layer are read **on this machine only**: RapidOCR inside
+  the sandbox (`pip install ".[ocr]"`), or a local vision model in Ollama (`OCR_MODE=ollama`, loopback URL
+  enforced). Statement images are never sent to a hosted model. OCR'd files carry a warning and still go
+  through reconciliation, which catches misread digits.
 - **Money rules (D2):** `Decimal` amount + direction. Card bill payments are `liability_payment`, not spend.
   Matched refunds net against their merchant; cashback is income; reversals pair and drop.
 - **Privacy:** regex + positional UPI redaction with typed per-session tokens (`[PERSON_1]`, `[UPI_2]`, `[REF]`),

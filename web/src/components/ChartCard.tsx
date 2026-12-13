@@ -1,5 +1,6 @@
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { compactMoney } from '@/lib/api'
 
 export type ChartSpec = {
   kind: 'bar' | 'hbar' | 'line'; title: string; unit: string
@@ -9,8 +10,7 @@ export type ChartSpec = {
 const short = (v: number, unit: string) => {
   if (unit === 'percent') return `${v}%`
   if (unit !== 'money') return String(v)
-  const a = Math.abs(v)
-  return a >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : a >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`
+  return compactMoney(v)
 }
 const tip = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }
 

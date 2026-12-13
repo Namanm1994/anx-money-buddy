@@ -3,13 +3,13 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { AlertTriangle } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { api, num, type Fact } from '@/lib/api'
+import { api, compactMoney, num, type Fact } from '@/lib/api'
 import { StatementsCard } from './Statements'
 import { Subscriptions } from './Subscriptions'
 import { Compare } from './Compare'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const compact = (v: number) => (Math.abs(v) >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : Math.abs(v) >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`)
+const compact = compactMoney
 const tooltipStyle = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }
 
 /** Details tab (Dec 12 redesign): everything that is not a headline action lives here. */
