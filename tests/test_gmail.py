@@ -60,7 +60,7 @@ PROFILE = Profile(gmail_senders=["statements@demobank.example"])
 
 def test_query_uses_allowlist_only():
     q = gmail.build_query(["statements@demobank.example", "bad sender; drop"], date(2026, 6, 1))
-    assert q == "from:(statements@demobank.example) has:attachment filename:pdf after:2026/06/01"
+    assert q == "from:(statements@demobank.example) subject:(statement) has:attachment filename:pdf after:2026/06/01"
     with pytest.raises(gmail.GmailNotConfigured):
         gmail.build_query([], date(2026, 6, 1))
 
@@ -81,3 +81,50 @@ def test_failed_parse_is_not_marked_seen(store, settings):
     out = gmail.sync(svc, store, PROFILE, InProcessSandbox(), settings, date(2026, 6, 1), dry_run=False)
     assert out["results"][0]["status"] == "error"
     assert not store.seen_message("m2")
+
+
+def test_no_profile_senders_uses_built_in_bank_domains():
+    assert gmail.allowed_senders(Profile()) == ["icicibank.com", "hdfcbank.net", "hdfcbank.com"]
+    q = gmail.build_query(gmail.allowed_senders(Profile()), date(2026, 6, 1))
+    assert q.startswith("from:(icicibank.com OR hdfcbank.net OR hdfcbank.com) subject:(statement) ")
+    # profile senders override; invalid entries never reach the query
+    assert gmail.allowed_senders(Profile(gmail_senders=["x@mybank.example", "a b"])) == ["x@mybank.example"]
+    assert gmail.allowed_senders(Profile(gmail_senders=["from:(evil)"])) == list(gmail.DEFAULT_SENDERS)
+
+
+@pytest.mark.parametrize("addr,ok", [
+    ("estatement@icicibank.com", True), ("alerts@mail.hdfcbank.net", True),
+    ("icicibank.com@evil.example", False), ("x@noticicibank.com", False), ("x@icicibank.com.evil.example", False),
+])
+def test_sender_domain_check(addr, ok):
+    assert gmail.sender_allowed(addr, list(gmail.DEFAULT_SENDERS)) is ok
+
+
+def test_institution_hint_from_sender():
+    assert gmail.institution_for("Statements@ICICIBANK.com") == "ICICI Bank"
+    assert gmail.institution_for("emailstatements.cc@hdfcbank.net") == "HDFC Bank"
+    assert gmail.institution_for("x@other.example") is None
+    assert gmail.institution_for("x@other.example", {"x@other.example": "Demo Bank"}) == "Demo Bank"
+
+
+def test_spoofed_from_and_unsupported_are_marked_seen(store, settings):
+    svc = FakeGmailService({"m3": ("billing@evil.example", [("s.pdf", b"x")]),
+                            "m4": ("statements@demobank.example", [("s.txt.pdf", make_pdf("hello, not a statement"))])})
+    dry = gmail.sync(svc, store, PROFILE, InProcessSandbox(), settings, date(2026, 6, 1), dry_run=True)
+    assert [c["message_id"] for c in dry["candidates"]] == ["m4"] and store.seen_message("m3")
+    out = gmail.sync(svc, store, PROFILE, InProcessSandbox(), settings, date(2026, 6, 1), dry_run=False)
+    assert out["results"][0]["status"] == "error" and store.seen_message("m4")
+
+
+def test_hint_from_sender_domain_unlocks_bank_password(store, settings, monkeypatch):
+    seen = {}
+
+    def fake_ingest(store_, name, data, profile, sandbox, settings_, source, institution_hint):
+        seen["hint"] = institution_hint
+        from fincore.ingest_gate import IngestResult
+        return IngestResult(file_id="f", status="added")
+
+    monkeypatch.setattr(gmail, "ingest_pdf", fake_ingest)
+    svc = FakeGmailService({"m5": ("estatement@icicibank.com", [("s.pdf", b"%PDF")])})
+    gmail.sync(svc, store, Profile(), InProcessSandbox(), settings, date(2026, 6, 1), dry_run=False)
+    assert seen["hint"] == "ICICI Bank" and store.seen_message("m5")

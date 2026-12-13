@@ -19,4 +19,6 @@ emails = []
 default = ["{dob_ddmmyyyy}"]
 
 [gmail]
-senders = ["statements@yourbank.example"]
+# Optional. Left out, Gmail import searches the supported banks' statement senders
+# (icicibank.com, hdfcbank.net, hdfcbank.com). Listing addresses or domains here replaces that list.
+# senders = ["estatement@icicibank.com", "hdfcbank.net"]
