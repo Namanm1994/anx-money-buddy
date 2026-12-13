@@ -94,7 +94,9 @@ export function Home({ version, top }: { version: number; top?: ReactNode }) {
       <div>
         <p className="text-sm text-muted-foreground">{h.month.display} check-up</p>
         <h2 className="text-xl font-semibold leading-snug">
-          You kept <span className="tabular-nums text-primary">{noPaise(h.left_after_spending)}</span> after spending
+          {h.overspent
+            ? <>You spent <span className="tabular-nums text-destructive">{noPaise(h.overspent)}</span> more than you earned</>
+            : <>You kept <span className="tabular-nums text-primary">{noPaise(h.left_after_spending)}</span> after spending</>}
           {h.vs_usual && h.vs_usual_direction !== 'same' && (
             <>, and spent <span className="tabular-nums">{noPaise(h.vs_usual)}</span> {h.vs_usual_direction === 'up' ? 'more' : 'less'} than a usual month</>
           )}.
@@ -103,8 +105,13 @@ export function Home({ version, top }: { version: number; top?: ReactNode }) {
 
       {/* what should I do: saved (kept) + three action cards */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <ActionTile icon={<PiggyBank className="size-4" />} label="Saved" value={noPaise(home.saved.saved)}
-          sub={<>{home.saved.savings_rate.display} of income · {noPaise(home.saved.invested)} invested</>} />
+        {home.saved.overspent ? (
+          <ActionTile icon={<PiggyBank className="size-4" />} label="Spent more than earned" value={noPaise(home.saved.overspent)}
+            sub={<>{noPaise(home.saved.spend)} spent vs {noPaise(home.saved.income)} income · {noPaise(home.saved.invested)} invested (not counted as spending)</>} />
+        ) : (
+          <ActionTile icon={<PiggyBank className="size-4" />} label="Saved" value={noPaise(home.saved.saved)}
+            sub={<>{home.saved.savings_rate.display} of income · {noPaise(home.saved.invested)} invested</>} />
+        )}
         {card ? (
           <ActionTile icon={<CalendarClock className="size-4" />} label={`Card bill ${card.account_id}`} value={noPaise(card.total_due)}
             badge={<DueBadge status={card.status} days={card.days_left} />}

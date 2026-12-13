@@ -277,6 +277,7 @@ def get_cash_flow(ctx: Ctx, period: str = "all") -> dict:
             "liabilities_paid": f.money(fl["liabilities_paid"], f"card bills paid {label}"),
             "invested": f.money(fl["invested"], f"invested {label}"),
             "net": f.money(fl["net"], f"net cash flow {label}"),
+            **({"overspent": f.money(-fl["net"], f"spent more than earned {label}")} if fl["net"] < 0 else {}),
         })
     tot = _flow(txns)
     return {
@@ -286,10 +287,15 @@ def get_cash_flow(ctx: Ctx, period: str = "all") -> dict:
         "liabilities_paid": f.money(tot["liabilities_paid"], "card bills paid (not counted as spend)"),
         "invested": f.money(tot["invested"], "total invested"),
         "net_cash_flow": f.money(tot["net"], "net cash flow (income minus spend)"),
-        "saved": f.money(tot["net"], "saved"),
-        "savings_rate": f.percent(pct(tot["net"], tot["income"]), "savings rate"),
+        # Never a negative "saved": when spending is above income, say by how much instead (added 2026-12-13).
+        "saved": f.money(max(tot["net"], ZERO), "saved"),
+        "savings_rate": f.percent(pct(max(tot["net"], ZERO), tot["income"]), "savings rate"),
+        **({"overspent": f.money(-tot["net"], "spent more than earned (spending above income)")}
+           if tot["net"] < 0 else {}),
         "by_month": by_month,
-        "note": "Card bill payments are liabilities paid, not spending: card purchases are already counted.",
+        "note": ("Card bill payments are liabilities paid, not spending: card purchases are already counted. "
+                 "Investments are not spending. When 'overspent' is present, spending was above income: say the "
+                 "user spent that much more than they earned; never call it negative savings."),
         "source": _source(txns, ctx.store.statements(), "get_cash_flow"),
     }
 

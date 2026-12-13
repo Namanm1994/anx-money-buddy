@@ -124,3 +124,22 @@ def test_category_pie_groups_rest_into_other_and_sums_to_100(sample_store):
 def test_category_pie_is_not_an_llm_tool():
     from fincore.tools import TOOLS
     assert "category_pie" not in TOOLS
+
+
+def test_cash_flow_reports_overspent_not_negative_savings(store):
+    from datetime import date
+    from decimal import Decimal as D
+    from fincore.facts import FactSheet
+    from fincore.models import AccountKind, Direction, Statement, Transaction
+    from fincore.pipeline import ingest_statement
+    from fincore.profile import Profile
+    from fincore.tools import run_tool
+    txns = [Transaction("SAV_1", AccountKind.SAVINGS, date(2026, 6, 2), "NEFT-ACME-SALARY", D("50000"), Direction.CREDIT, "f"),
+            Transaction("SAV_1", AccountKind.SAVINGS, date(2026, 6, 5), "POS 1234 CROMA", D("70000"), Direction.DEBIT, "f")]
+    ingest_statement(store, Statement(file_id="f", account_id="SAV_1", account_kind=AccountKind.SAVINGS,
+                                      institution="Demo Bank", period_start=date(2026, 6, 1), period_end=date(2026, 6, 30),
+                                      opening_balance=D("100000"), closing_balance=D("80000"), transactions=txns), Profile())
+    out = run_tool("get_cash_flow", store, FactSheet(), {})
+    assert D(out["saved"]["value"]) == 0 and D(out["overspent"]["value"]) == D("20000")
+    assert D(out["net_cash_flow"]["value"]) == D("-20000")  # kept as data; the words come from 'overspent'
+    assert "overspent" in out["by_month"][0]

@@ -62,7 +62,7 @@ def home_summary(store: Store, facts: FactSheet | None = None, today: date | Non
     usual_spend = _usual([flows[m]["spend"] for m in prior])
     headline = {
         "month": f.month(latest),
-        "left_after_spending": f.money(cur["income"] - cur["spend"], f"money left after spending in {label}"),
+        "left_after_spending": f.money(max(cur["income"] - cur["spend"], ZERO), f"money left after spending in {label}"),
         "spend": f.money(cur["spend"], f"spend {label}"),
         "income": f.money(cur["income"], f"income {label}"),
     }
@@ -71,10 +71,15 @@ def home_summary(store: Store, facts: FactSheet | None = None, today: date | Non
         headline["vs_usual"] = f.money(abs(diff), f"spend in {label} {'above' if diff > 0 else 'below'} your usual month")
         headline["vs_usual_direction"] = "up" if diff > 0 else ("down" if diff < 0 else "same")
         headline["usual_spend"] = f.money(q2(usual_spend), "your usual monthly spend")
+    if cur["net"] < 0:  # spending above income: no negative savings, say by how much (added 2026-12-13)
+        headline["overspent"] = f.money(-cur["net"], f"spent more than earned in {label}")
     saved = {
-        "saved": f.money(cur["net"], f"saved in {label}"),
-        "savings_rate": f.percent(pct(cur["net"], cur["income"]), f"savings rate {label}"),
+        "saved": f.money(max(cur["net"], ZERO), f"saved in {label}"),
+        "savings_rate": f.percent(pct(max(cur["net"], ZERO), cur["income"]), f"savings rate {label}"),
         "invested": f.money(cur["invested"], f"invested in {label}"),
+        "spend": f.money(cur["spend"], f"spend {label}"),
+        "income": f.money(cur["income"], f"income {label}"),
+        **({"overspent": f.money(-cur["net"], f"spent more than earned in {label}")} if cur["net"] < 0 else {}),
     }
 
     # 3. fees and interest
