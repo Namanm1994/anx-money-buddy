@@ -28,18 +28,26 @@ SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 _SENDER = re.compile(r"^(?:[A-Za-z0-9._%+-]+@)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
 
 # Statement senders of the supported banks -> institution name (the key of [passwords] templates).
-# A bare domain also covers its subdomains (alerts.icicibank.com). Not yet checked against real
-# statement emails: [gmail] senders in the local profile overrides this list.
+# A bare domain also covers its subdomains (alerts.icicibank.com). Indian banks are moving to the
+# RBI's .bank.in domains, so both are listed. Checked on a real mailbox: icicibank.com, icici.bank.in,
+# unionbankofindia.com, ubi.bank.in. [gmail] senders in the local profile overrides this list.
 DEFAULT_SENDERS: dict[str, str] = {
-    "icicibank.com": "ICICI Bank",
-    "hdfcbank.net": "HDFC Bank",
-    "hdfcbank.com": "HDFC Bank",
+    "icicibank.com": "ICICI Bank", "icici.bank.in": "ICICI Bank",
+    "hdfcbank.net": "HDFC Bank", "hdfcbank.com": "HDFC Bank", "hdfc.bank.in": "HDFC Bank",
+    "axisbank.com": "Axis Bank", "axis.bank.in": "Axis Bank",
+    "sbi.co.in": "SBI", "sbi.bank.in": "SBI", "sbicard.com": "SBI",
+    "kotak.com": "Kotak Mahindra Bank", "kotak.bank.in": "Kotak Mahindra Bank",
+    "idfcfirstbank.com": "IDFC FIRST Bank", "idfcfirst.bank.in": "IDFC FIRST Bank",
+    "yesbank.in": "YES BANK", "yes.bank.in": "YES BANK",
+    "bankofbaroda.com": "Bank of Baroda", "bankofbaroda.bank.in": "Bank of Baroda",
+    "pnb.co.in": "Punjab National Bank", "pnb.bank.in": "Punjab National Bank",
+    "unionbankofindia.com": "Union Bank of India", "ubi.bank.in": "Union Bank of India",
 }
 
 
-# First sync looks back a year: banks email statements monthly or less often, and a shorter window
-# found nothing on a real mailbox. UI, API and MCP all use these.
-DEFAULT_LOOKBACK_DAYS = 365
+# Default look-back for a sync; older statements are one click away in the UI's picker (1 year / 2 years).
+# UI, API and MCP all use these.
+DEFAULT_LOOKBACK_DAYS = 90  # Naman's choice (2026-12-13); the UI offers up to 2 years
 MAX_LOOKBACK_DAYS = 730
 
 

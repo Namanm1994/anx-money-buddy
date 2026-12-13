@@ -115,7 +115,7 @@ def build_mcp(settings: Settings, session_provider: Callable[[], Session], local
 
         if settings.gmail_enabled:
             @mcp.tool(annotations=READ_ONLY)
-            def sync_gmail_statements(since_days: int = 365) -> str:
+            def sync_gmail_statements(since_days: int = 90) -> str:
                 """Local only. Lists new bank statement emails in Gmail (from the local sender allowlist).
                 Importing needs the user's confirmation in the app; this tool never imports or takes secrets."""
                 from fincore import gmail
@@ -128,7 +128,7 @@ def build_mcp(settings: Settings, session_provider: Callable[[], Session], local
 
     if local_stdio and settings.gmail_enabled:
         @mcp.tool()
-        def sync_gmail_statements(since_days: int = 365, dry_run: bool = True) -> str:
+        def sync_gmail_statements(since_days: int = 90, dry_run: bool = True) -> str:
             """Local only. Find (dry_run=true) or import bank statement PDFs from the user's Gmail, using the
             sender allowlist in the local profile. Takes no secrets; returns redacted per-file summaries."""
             from fincore import gmail

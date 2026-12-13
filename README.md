@@ -111,12 +111,12 @@ Ingest, passwords and the report are never MCP tools. `sync_gmail_statements` ex
 
 1. Google Cloud project → enable Gmail API → OAuth consent screen (External, Testing, add yourself).
 2. OAuth client (Desktop app) → save as `credentials.json` in the repo root (git-ignored).
-3. Nothing to configure for ICICI and HDFC: the search covers their statement senders (icicibank.com, hdfcbank.net,
-   hdfcbank.com) with "statement" in the subject. To search other senders, list addresses or domains in
+3. Nothing to configure: the search covers the supported Indian banks' statement senders, old and new .bank.in domains
+   (icicibank.com, icici.bank.in, hdfcbank.net, axis.bank.in, ...) with "statement" in the subject. To search other senders, list addresses or domains in
    `[gmail] senders` in `profile.local.toml`; that replaces the built-in list. After fetching, each email's From is
    checked against the list again, and the sender's bank decides which password patterns are tried first.
    Emails from other senders, without a PDF, or with a statement format the app cannot read are not offered again.
-   The search looks back 1 year by default (3 months to 2 years in the UI).
+   The search looks back 3 months by default; the UI offers 6 months, 1 year and 2 years.
 4. UI → Connect Gmail → Find statement emails → confirm → import. First run opens a browser for consent.
 
 ### Docker

@@ -13,7 +13,7 @@ export function GmailConnect({ onDone }: { onDone: () => void }) {
   const [results, setResults] = useState<IngestResult[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [days, setDays] = useState(365) // statements arrive monthly or less often: start with a year
+  const [days, setDays] = useState(90) // older statements: pick 1 or 2 years
 
   const find = async () => {
     setBusy(true); setError('')

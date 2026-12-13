@@ -84,9 +84,10 @@ def test_failed_parse_is_not_marked_seen(store, settings):
 
 
 def test_no_profile_senders_uses_built_in_bank_domains():
-    assert gmail.allowed_senders(Profile()) == ["icicibank.com", "hdfcbank.net", "hdfcbank.com"]
-    q = gmail.build_query(gmail.allowed_senders(Profile()), date(2026, 6, 1))
-    assert q.startswith("from:(icicibank.com OR hdfcbank.net OR hdfcbank.com) subject:(statement) ")
+    senders = gmail.allowed_senders(Profile())
+    assert {"icicibank.com", "icici.bank.in", "hdfcbank.net", "axis.bank.in", "ubi.bank.in"} <= set(senders)
+    q = gmail.build_query(senders, date(2026, 6, 1))
+    assert q.startswith("from:(icicibank.com OR icici.bank.in OR ") and " subject:(statement) " in q
     # profile senders override; invalid entries never reach the query
     assert gmail.allowed_senders(Profile(gmail_senders=["x@mybank.example", "a b"])) == ["x@mybank.example"]
     assert gmail.allowed_senders(Profile(gmail_senders=["from:(evil)"])) == list(gmail.DEFAULT_SENDERS)
@@ -133,8 +134,8 @@ def test_hint_from_sender_domain_unlocks_bank_password(store, settings, monkeypa
 def test_lookback_defaults_agree():
     import inspect
     from fincore.server.app import GmailSyncIn
-    assert gmail.DEFAULT_LOOKBACK_DAYS == 365
+    assert gmail.DEFAULT_LOOKBACK_DAYS == 90
     assert GmailSyncIn().since_days == gmail.DEFAULT_LOOKBACK_DAYS
     assert GmailSyncIn(since_days=gmail.MAX_LOOKBACK_DAYS).since_days == 730
     from fincore.server import mcp_server
-    assert "since_days: int = 365" in inspect.getsource(mcp_server)
+    assert "since_days: int = 90" in inspect.getsource(mcp_server)
