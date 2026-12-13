@@ -33,7 +33,10 @@ from fincore.parsers.synthetic import account_label
 _MON = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*"
 _DATE = rf"(?:\d{{1,2}}[/-]\d{{1,2}}[/-]\d{{2,4}}|\d{{1,2}}[- ]{_MON}[- ,]+\d{{2,4}}|{_MON}\s+\d{{1,2}},?\s+\d{{4}})"
 DATE_RE = re.compile(_DATE, re.I)
-_ROW_START = re.compile(rf"^\s*(?:\d{{1,4}}\s+)?({_DATE})\b", re.I)
+# ICICI cards print a side panel of offers ("10%", "Dining-15%") that pdf text puts in front of some rows
+_ROW_START = re.compile(rf"^\s*(?:\S*\d%\s+){{0,3}}(?:\d{{1,4}}\s+)?({_DATE})\b", re.I)
+# ...or any side-panel text: a date followed by an 11-digit transaction serial is a row wherever it starts
+_ROW_SERIAL = re.compile(rf"(?:^|\s)(\d{{2}}/\d{{2}}/\d{{4}})\s+\d{{10,12}}\s")
 # exactly two decimals; optional Cr/Dr suffix; optional leading + (HDFC card credits)
 AMOUNT_RE = re.compile(r"(?<![\w.,/])(\+\s*)?(?:[C₹`]\s*)?(\d{1,3}(?:,\d{2,3})*\.\d{2}|\d+\.\d{2})(\s?(?:Cr|CR|cr|Dr|DR|dr)\b)?(?![\d,])")
 _LONG_DIGITS = re.compile(r"(?<!\S)[A-Za-z]{0,2}\d{9,}(?!\S)")  # standalone ref / cheque numbers
@@ -108,22 +111,30 @@ def _blocks(text: str) -> list[tuple[date, list[str]]]:
         lines = lines[first_header + 1:]
     blocks: list[tuple[date, list[str]]] = []
     started = False
-    for line in lines:
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
         if not line.strip():
             continue
         if started and _END.match(line):
-            break
-        m = _ROW_START.match(line)
+            # a later page can carry on the table under its own header (ICICI cards): resume there
+            nxt = next((j for j in range(i, len(lines)) if _TABLE_HEADER.search(lines[j].lower())), None)
+            if nxt is None:
+                break
+            i, started = nxt + 1, False
+            continue
+        m = _ROW_START.match(line) or _ROW_SERIAL.search(line)
         if m:
             try:
                 d = parse_date(m.group(1))
             except ParseError:
                 d = None
             if d is not None:
-                blocks.append((d, [line]))
+                blocks.append((d, [line[m.start(1):]]))
                 started = True
                 continue
-        if blocks and not _NOISE.match(line) and not _looks_like_label_row(line):
+        if started and blocks and not _NOISE.match(line) and not _looks_like_label_row(line):
             blocks[-1][1].append(line)
     return [(d, lines) for d, lines in blocks]
 
@@ -318,6 +329,7 @@ _CARD_SKIP = re.compile(r"\b(previous balance|opening balance|total dues|minimum
 # Summary printed as a row of labels with the values on the next line, in the same order (Axis):
 #   Total Payment Due | Minimum Payment Due | Statement Period | Payment Due Date | Statement Generation Date
 #   71,083.66 Dr      | 3,892.00 Dr         | 12/06/2026 - 10/07/2026 | 30/07/2026 | 10/07/2026
+_CR_WORD = re.compile(r"\bcr\b", re.I)
 _SUMMARY_LABELS = [("total payment due", "total", 1, "amount"), ("total amount due", "total", 1, "amount"),
                    ("minimum payment due", "min", 1, "amount"), ("minimum amount due", "min", 1, "amount"),
                    ("statement period", "period", 2, "date"), ("payment due date", "due", 1, "date"),
@@ -360,6 +372,26 @@ def _card_summary_rows(stmt: Statement, text: str) -> None:
         if "period" in got:
             stmt.period_start, stmt.period_end = got["period"]
         return
+    # ICICI: "Previous Balance  Purchases / Charges  Cash Advances  Payments / Credits", the four values on the
+    # next line. A "CR" balance is money the bank owes you: it counts as negative dues.
+    all_lines = text.splitlines()
+    for i, line in enumerate(all_lines[:-1]):
+        low = line.lower()
+        if "previous balance" in low and "payments" in low and "cash advance" in low:
+            vals = next((_amounts(ln) for ln in all_lines[i + 1:i + 3] if len(_amounts(ln)) == 4), None)
+            if vals:
+                head = next(ln for ln in all_lines[i + 1:i + 3] if len(_amounts(ln)) == 4)
+                first = AMOUNT_RE.search(head)
+                credit_balance = bool(first and _CR_WORD.match(head[first.end():].lstrip()))
+                stmt.opening_balance = -abs(vals[0][0]) if credit_balance else abs(vals[0][0])
+                total = stmt.closing_balance
+                for ln in all_lines[:80]:  # "₹2,000.00 CR = + + -" under "Total Amount due"
+                    if ln.rstrip().endswith("-") and "=" in ln and len(_amounts(ln)) == 1:
+                        v, _ = _amounts(ln)[0]
+                        total = -abs(v) if _CR_WORD.search(ln) else abs(v)
+                if total is not None:
+                    stmt.closing_balance = total
+            return
     # HDFC (2026): "PREVIOUS STATEMENT DUES - PAYMENTS + PURCHASES + CHARGES = TOTAL AMOUNT DUE", values below
     for i, line in enumerate(lines):
         low = line.lower()
@@ -600,6 +632,12 @@ def letterhead_bank(text: str) -> str | None:
     top = "\n".join(lines[:cut]).lower()
     hits = [(m.start(), key) for name, key in _ALL_BANK_NAMES
             for m in [re.search(rf"\b{re.escape(name)}\b", top)] if m]
+    if hits:
+        return min(hits)[1]
+    # ICICI cards print the bank only as a logo up top; the text names it as "ICICI Bank Credit Card" lower down
+    low = text[:6000].lower()
+    hits = [(m.start(), key) for name, key in _ALL_BANK_NAMES
+            for m in [re.search(rf"\b{re.escape(name)}(?: bank)? credit card\b", low)] if m]
     return min(hits)[1] if hits else None
 
 

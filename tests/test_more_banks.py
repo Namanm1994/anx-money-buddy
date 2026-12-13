@@ -184,3 +184,45 @@ def test_hdfc_card_2026_layout():
     assert st.opening_balance == Decimal("1000.00") and st.closing_balance == Decimal("1100.00")
     assert st.min_due == Decimal("200.00") and st.due_date == date(2026, 12, 21)
     assert st.credit_limit == Decimal("317000")
+
+
+ICICI_CARD_2026 = """CREDIT CARD STATEMENT
+Test User
+STATEMENT DATE
+February 15, 2026
+PAYMENT DUE DATE
+March 5, 2026
+STATEMENT SUMMARY
+Total Amount due
+`1,000.00 CR = + + -
+Minimum Amount due CREDIT SUMMARY
+`0.00
+Credit Limit (Including cash) Available Credit (Including cash) Cash Limit Available Cash
+total amount due on the card `45,000.00 `45,000.00 `9,000.00 `9,000.00
+SPENDS OVERVIEW Date SerNo. Transaction Details Reward Points Intl.# Amount (in`)
+4000XXXXXXXX1234
+10% 20/01/2026 12345678901 SWIGGY BANGALORE IN 5 500.00
+Dining-15% 25/01/2026 12345678902 AMAZON PAY IN 2 300.00
+2% cashback on 28/01/2026 12345678903 FUEL SURCHARGE 0 9.00
+Total Points earned* 7
+ICICI Bank Credit Card GST Number: 00AAAAA0000A0AA
+Statement period : January 16, 2026 to February 15, 2026
+Previous Balance Purchases / Charges Cash Advances Payments / Credits
+`200.00 `809.00 `0.00 `2,009.00
+Page 2 of 2
+Date SerNo. Transaction Details Reward Points Intl.# amount Amount (in`)
+02/02/2026 12345678904 INFINITY PAYMENT RECEIVED, THANK YOU 0 2,009.00 CR
+# International Spends
+"""
+
+
+def test_icici_card_logo_letterhead_side_panel_and_second_page():
+    st = parse_text(ICICI_CARD_2026, "f1")
+    assert st.format_id == "icici_card"
+    assert [(str(t.amount), t.direction.value) for t in st.transactions] == [
+        ("500.00", "debit"), ("300.00", "debit"), ("9.00", "debit"), ("2009.00", "credit")]
+    assert st.transactions[1].description.startswith("AMAZON PAY")
+    assert st.opening_balance == Decimal("200.00") and st.closing_balance == Decimal("-1000.00")
+    from fincore.pipeline import reconcile
+    reconcile(st)
+    assert st.reconciled and st.credit_limit == Decimal("45000.00") and st.due_date == date(2026, 3, 5)
