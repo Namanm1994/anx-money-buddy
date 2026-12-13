@@ -14,7 +14,7 @@ from fincore.models import AccountKind, Direction, Statement
 from fincore.money import ZERO
 from fincore.parsers import parse_text
 from fincore.profile import Profile
-from fincore.redact import Redactor
+from fincore.redact import _TITLE_LEAD, Redactor
 from fincore.store import Store
 
 
@@ -85,6 +85,10 @@ def ingest_statement(store: Store, stmt: Statement, profile: Profile) -> IngestR
     for t in stmt.transactions:
         t.description, hit = neutralise(redactor.redact(t.description))  # indirect prompt injection
         filtered += hit
+        # The merchant label comes from the RAW payee: a titled payee ("Mrs ...") is a person, and a label
+        # that redaction would change (it holds the holder's name, a phone, an ID) must not be stored either.
+        if t.merchant and (_TITLE_LEAD.match(t.merchant) or redactor.redact(t.merchant) != t.merchant):
+            t.merchant = None
     if filtered:
         stmt.warnings.append(f"{filtered} transaction description(s) contained instruction-like text; "
                              "it was replaced with [FILTERED] before storage.")

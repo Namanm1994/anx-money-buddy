@@ -58,3 +58,20 @@ def test_self_transfer_name_masked_with_no_profile_and_guard_learns_it():
     assert "TEST USER" not in descs.upper() and "[NAME_" in descs
     learned = [k.split(":", 1)[1] for k in store.token_map.tokens if k.startswith("NAME:")]
     assert OutboundGuard(learned).scan_text("money for test user") == "NAME"
+
+
+def test_merchant_label_dropped_when_payee_is_masked():
+    from fincore.models import AccountKind, Direction, Statement, Transaction
+    from datetime import date
+    from decimal import Decimal
+    from fincore.pipeline import ingest_statement
+    t = Transaction(account_id="SAV_1", account_kind=AccountKind.SAVINGS, date=date(2026, 9, 14),
+                    description="UPI/612345678901/Mrs Asha Verma/q123456@ybl/Sent", amount=Decimal("500"),
+                    direction=Direction.DEBIT, balance=Decimal("500"), file_id="f1")
+    st = Statement(file_id="f1", account_id="SAV_1", account_kind=AccountKind.SAVINGS, institution="X",
+                   period_start=date(2026, 9, 1), period_end=date(2026, 9, 30), opening_balance=Decimal("1000"),
+                   closing_balance=Decimal("500"), transactions=[t])
+    store = Store()
+    ingest_statement(store, st, Profile(names=["Test Verma"]))
+    (row,) = store.transactions()
+    assert "Verma" not in (row.merchant or "") and "Verma" not in row.description
