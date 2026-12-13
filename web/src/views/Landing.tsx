@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
-import { FileUp, Mail, Sparkles, ShieldCheck, Calculator, Bot, MessageCircleQuestion, X } from 'lucide-react'
+import { FileUp, Mail, Sparkles, Calculator, Bot, MessageCircleQuestion, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { api, type IngestResult, type Meta } from '@/lib/api'
 import { IngestResults } from './Statements'
 import { GmailConnect } from './GmailConnect'
 import { AskBox } from './Chat'
+import { PrivacySteps } from '@/components/PrivacySteps'
 
 export function Landing({ meta, onLoaded, queued, onQueue }: {
   meta: Meta; onLoaded: () => void; queued: string | null; onQueue: (q: string | null) => void
@@ -60,9 +61,10 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
       {gmail && <div className="mt-6"><GmailConnect onDone={onLoaded} /></div>}
       {results && <div className="mt-6"><IngestResults results={results} /></div>}
 
-      <div className="mt-12 grid gap-3 sm:grid-cols-3">
+      <PrivacySteps meta={meta} />
+
+      <div className="mt-6 grid gap-3 sm:grid-cols-2">
         {[
-          { icon: ShieldCheck, t: 'Private by design', d: 'Names, account numbers, UPI IDs and PAN are replaced with tokens before anything is stored or sent.' },
           { icon: Calculator, t: 'Exact numbers', d: 'Code does every calculation. The AI can only point at figures, so it cannot misquote them.' },
           { icon: Bot, t: 'Works with your AI', d: 'The same read-only tools are available over MCP for Claude Desktop and other clients.' },
         ].map(({ icon: Icon, t, d }) => (
