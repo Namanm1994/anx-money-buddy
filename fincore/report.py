@@ -29,7 +29,8 @@ You write a short savings report for the user from the DATA block.
 - Do no arithmetic. Use only the opportunities and figures given.
 - Structure: "## Summary" (two sentences), "## Where you can save" (numbered list, one item per opportunity,
   biggest saving first), "## Next steps" (three bullets).
-- Do not recommend specific new funds, stocks or products. You are not a licensed adviser."""
+- Do not recommend specific new funds, stocks or products. You are not a licensed adviser.
+- If cash_flow has "overspent", spending was above income: say so with that figure. Never call savings negative."""
 
 FOOD_CUT = Decimal("0.25")
 SAVINGS_RATE_TARGET = Decimal("20")
@@ -165,7 +166,8 @@ def generate_savings_report(store: Store, client: LLMClient, own_names: list[str
     payload = {
         "period": data["cash_flow"]["period"],
         "cash_flow": _compact({k: data["cash_flow"][k] for k in
-                               ("income", "spend", "saved", "savings_rate", "invested", "liabilities_paid")}, 20),
+                               ("income", "spend", "saved", "savings_rate", "invested", "liabilities_paid", "overspent")
+                               if k in data["cash_flow"]}, 20),
         "opportunities": [{"title": o["title"], "detail": o["detail"],
                            "yearly_saving": _compact(o["yearly_saving"], 20) if o["yearly_saving"] else None}
                           for o in data["opportunities"]],
@@ -233,7 +235,8 @@ def report_payload_for_chat(store: Store, facts: FactSheet) -> dict:
     _, data = collect(store, facts)
     return {
         "period": data["cash_flow"]["period"],
-        "cash_flow": {k: data["cash_flow"][k] for k in ("income", "spend", "saved", "savings_rate", "invested")},
+        "cash_flow": {k: data["cash_flow"][k] for k in ("income", "spend", "saved", "savings_rate", "invested", "overspent")
+                      if k in data["cash_flow"]},
         "opportunities": [{"title": o["title"], "detail": o["detail"], "yearly_saving": o["yearly_saving"]}
                           for o in data["opportunities"]],
         "warnings": data["coverage"]["warnings"],

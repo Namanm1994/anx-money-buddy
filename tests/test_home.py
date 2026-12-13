@@ -65,3 +65,25 @@ def test_checkup_is_app_only_tool(settings, sample_store):
             return {t.name for t in await c.list_tools()}
     assert "get_money_checkup" not in asyncio.run(names())
     assert "get_money_checkup" in asyncio.run(names(facts_provider=lambda: FactSheet(), internal=True))
+
+
+def test_overspent_month_shows_how_much_not_negative_savings(store):
+    """Spending above income: no negative 'saved'; an 'overspent' figure instead (2026-12-13)."""
+    from datetime import date
+    from decimal import Decimal as D
+    from fincore.models import AccountKind, Direction, Statement, Transaction
+    from fincore.pipeline import ingest_statement
+    from fincore.profile import Profile
+    txns = [Transaction("SAV_1", AccountKind.SAVINGS, date(2026, 6, 2), "NEFT-ACME-SALARY", D("50000"), Direction.CREDIT, "f"),
+            Transaction("SAV_1", AccountKind.SAVINGS, date(2026, 6, 5), "POS 1234 CROMA", D("70000"), Direction.DEBIT, "f"),
+            Transaction("SAV_1", AccountKind.SAVINGS, date(2026, 6, 9), "UPI/412345678901/UPSTOX/upstox@icici/", D("10000"),
+                        Direction.DEBIT, "f")]
+    st = Statement(file_id="f", account_id="SAV_1", account_kind=AccountKind.SAVINGS, institution="Demo Bank",
+                   period_start=date(2026, 6, 1), period_end=date(2026, 6, 30), opening_balance=D("100000"),
+                   closing_balance=D("70000"), transactions=txns)
+    ingest_statement(store, st, Profile())
+    h = home_summary(store, FactSheet(), date(2026, 7, 15))
+    assert D(h["saved"]["saved"]["value"]) == 0 and D(h["saved"]["overspent"]["value"]) == D("20000")
+    assert D(h["saved"]["invested"]["value"]) == D("10000")  # investment is not spending
+    assert D(h["headline"]["overspent"]["value"]) == D("20000") and D(h["headline"]["left_after_spending"]["value"]) == 0
+    assert not h["saved"]["savings_rate"]["display"].startswith("-")

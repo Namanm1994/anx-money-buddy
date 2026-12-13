@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_APP_NAME = "anx-money-buddy"
-PROMPT_VERSION = "2026-12-12.2"  # bump when any LLM prompt changes (cache key, F15)
+PROMPT_VERSION = "2026-12-13.1"  # bump when any LLM prompt changes (cache key, F15)
 
 
 class Settings(BaseSettings):
