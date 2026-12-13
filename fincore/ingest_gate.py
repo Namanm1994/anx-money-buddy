@@ -93,6 +93,8 @@ def ingest_pdf(store: Store, filename: str, data: bytes, profile: Profile, sandb
         stmt = statement_from_dict(parsed, file_id)
         del payload
         stmt.source = source
+        if institution_hint and stmt.institution == "Bank (India)":  # generic reader: the Gmail sender names the bank
+            stmt.institution = institution_hint
         return ingest_statement(store, stmt, profile)
     except GateRejected as exc:
         return IngestResult(file_id=file_id, status="error", error=str(exc))

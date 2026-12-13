@@ -226,3 +226,35 @@ def test_icici_card_logo_letterhead_side_panel_and_second_page():
     from fincore.pipeline import reconcile
     reconcile(st)
     assert st.reconciled and st.credit_limit == Decimal("45000.00") and st.due_date == date(2026, 3, 5)
+
+
+UNION_BANK_2026 = """DETAILS OF STATEMENT
+Name & Address : Customer ID : 1234567890
+TEST USER Account Number : 1234XXXXXXX5678 IFSC : UBIN0123456
+STATEMENT OF ACCOUNT FOR THE PERIOD FROM 01-09-2026 TO 30-09-2026
+SN Date Transaction Chq No Withdrawals Deposits Balance
+1 05-09-2026 SMS Charges For Qtr ,2026 15.00 1,00,985.00 Cr
+123456789012345:Interest
+2 30-09-2026 1,200.50 1,02,185.50 Cr
+Int.Pd:01-07-2026 to 30-
+123456789012345 Tax:120.05
+Total Debit : 15.00 Opening Balance : 1,01,000.00 Cr
+Summary :
+Total Credit : 1,200.50 Closing Balance : 1,02,185.50 Cr
+"""
+
+
+def test_union_bank_wrapped_notes_with_amounts():
+    st = parse_text(UNION_BANK_2026, "f1")
+    assert st.format_id == "indian_bank_savings"
+    assert [(str(t.amount), t.direction.value) for t in st.transactions] == [("15.00", "debit"), ("1200.50", "credit")]
+    from fincore.pipeline import reconcile
+    reconcile(st)
+    assert st.reconciled
+
+
+def test_generic_reader_takes_a_single_row_month_with_balance_summary():
+    one = UNION_BANK_2026.replace("2 30-09-2026 1,200.50 1,02,185.50 Cr\n", "").replace(
+        "Closing Balance : 1,02,185.50", "Closing Balance : 1,00,985.00")
+    st = parse_text(one, "f1")
+    assert len(st.transactions) == 1 and st.closing_balance == Decimal("100985.00")

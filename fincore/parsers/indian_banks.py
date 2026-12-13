@@ -257,7 +257,9 @@ def parse_savings(text: str, file_id: str, institution: str, joiner: str = " ") 
     prev = opening
     for d, lines in _blocks(text):
         block = " ".join(lines)
-        amts = [v for v, _ in _amounts(block)]
+        # the dated line's own amount and balance win: wrapped lines can carry "Tax:12.50" or interest notes
+        own = [v for v, _ in _amounts(lines[0])]
+        amts = own if len(own) >= 2 else [v for v, _ in _amounts(block)]
         desc = _description(lines, joiner)
         if len(amts) == 1 and re.search(r"\b(b/f|opening balance|balance brought forward)\b", block, re.I):
             prev = opening = amts[0] if opening is None else opening
@@ -686,8 +688,11 @@ class IndianBankSavingsParser(StatementParser):
 
     def detect(self, text: str) -> bool:
         low = text[:6000].lower()
+        # a quiet month can have a single row: then the opening/closing balance summary must be there
+        rows = len(_blocks(text))
         return (bool(re.search(r"\bifsc\b|\binr\b|₹|\bneft\b|\bupi\b", low)) and not _is_card(low)
-                and _has_table(low) and len(_blocks(text)) >= 2)
+                and _has_table(low) and (rows >= 2 or (rows == 1 and "opening balance" in low
+                                                       and "closing balance" in low)))
 
     def parse(self, text: str, file_id: str) -> Statement:
         stmt = parse_savings(text, file_id, "Bank (India)", " ")
