@@ -18,5 +18,18 @@ emails = []
 "HDFC Bank" = ["{customer_id}", "{first4_upper}{dob_ddmm}"]
 default = ["{dob_ddmmyyyy}"]
 
+[categories]
+# Your own rules (optional). Any transaction whose description contains one of these words gets that
+# category, overriding the app's own guess. Matching ignores upper/lower case. Rules apply when a
+# statement is loaded, so upload it again after changing them. Names you list stay hidden from the AI.
+# Category names must be one of: "Food & Dining", "Groceries", "Shopping", "Subscriptions", "Utilities",
+# "Rent", "Transport", "Fuel", "Travel", "Health", "Insurance", "EMI & Loans", "Education",
+# "Entertainment", "Fees & Charges", "Transfer to person", "Cash", "Investments", "Income", "Transfers".
+# Money coming IN only takes "Income", "Investments" (a sale or redemption) or "Transfers".
+# Examples (remove the # at the start of a line to use it):
+# "Investments" = ["SMALLCASE", "MY BROKER NAME"]
+# "Rent" = ["LANDLORD NAME"]
+# "Groceries" = ["SHARMA STORE"]
+
 [gmail]
 senders = ["statements@yourbank.example"]

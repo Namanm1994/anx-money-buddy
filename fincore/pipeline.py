@@ -79,7 +79,8 @@ def ingest_statement(store: Store, stmt: Statement, profile: Profile) -> IngestR
     if stmt.currency != "INR":
         stmt.warnings.append(f"Amounts are in {stmt.currency}. Totals are kept per currency and never "
                              "added to accounts in other currencies.")
-    categorize_all(stmt.transactions)  # on RAW descriptions (F8)
+    categorize_all(stmt.transactions, profile.category_rules)  # on RAW descriptions (F8); user rules win
+    stmt.warnings.extend(profile.rule_warnings)
     redactor = redactor_for(store, profile, stmt.holder_names)  # header names: masked even with no profile
     filtered = 0
     for t in stmt.transactions:

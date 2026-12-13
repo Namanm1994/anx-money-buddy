@@ -14,8 +14,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from fincore.categorize import (PERSONISH, business_hint, is_merchant_vpa, is_merchant_vpa_pattern, match_merchant,
-                                parse_upi)
+from fincore.categorize import (PERSONISH, business_hint, investment_platform, is_merchant_vpa,
+                                is_merchant_vpa_pattern, match_merchant, parse_upi)
 
 TOKEN_RE = re.compile(r"\[(?:[A-Z]+)(?:_\d+)?\]")
 
@@ -105,7 +105,7 @@ def _looks_like_person(segment: str) -> bool:
         return False
     words = s.upper().split()
     return (not any(w in _NON_PERSON_WORDS for w in words) and match_merchant(s) is None
-            and not business_hint(s)[0])
+            and not business_hint(s)[0] and investment_platform(s) is None)
 
 
 class Redactor:
@@ -127,7 +127,8 @@ class Redactor:
         payee, vpa = upi["payee"], upi["vpa"]
         # Businesses keep their name (shop names are public trading names, agreed 2026-12-12); only
         # payees that look like private individuals become [PERSON_n].
-        merchant = is_merchant_vpa(vpa) or match_merchant(payee) is not None or business_hint(payee, vpa)[0]
+        merchant = (is_merchant_vpa(vpa) or match_merchant(payee) is not None or business_hint(payee, vpa)[0]
+                    or investment_platform(f"{payee} {vpa}") is not None)  # brokers, AMCs, NPS: company names
         if not payee:
             payee_out = ""
         elif _TITLE_LEAD.match(payee) or TOKEN_RE.search(payee):  # "Mrs Asha [NAME_1]": family of the holder

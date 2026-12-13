@@ -49,6 +49,8 @@ class Profile:
     emails: list[str] = field(default_factory=list)
     password_templates: dict[str, list[str]] = field(default_factory=dict)
     gmail_senders: list[str] = field(default_factory=list)
+    category_rules: dict[str, list[str]] = field(default_factory=dict)  # [categories]: your own rules
+    rule_warnings: list[str] = field(default_factory=list)              # problems found in those rules
 
     def __repr__(self) -> str:  # never print personal values
         return f"Profile(names={len(self.names)}, has_dob={self.dob is not None}, has_pan={bool(self.pan)})"
@@ -72,7 +74,29 @@ def load_profile(path: Path) -> Profile:
         phones=[str(x) for x in p.get("phones", [])], emails=list(p.get("emails", [])),
         password_templates={k: list(v) for k, v in raw.get("passwords", {}).items()},
         gmail_senders=list(raw.get("gmail", {}).get("senders", [])),
+        **_category_rules(raw.get("categories", {})),
     )
+
+
+def _category_rules(section: object) -> dict:
+    """[categories] section -> {"category_rules": {...}, "rule_warnings": [...]}. Category names are matched
+    without regard to case; unknown ones are reported, not guessed."""
+    from fincore.models import CATEGORIES
+    canon = {c.lower(): c for c in CATEGORIES}
+    rules: dict[str, list[str]] = {}
+    warnings: list[str] = []
+    if not isinstance(section, dict):
+        return {"category_rules": rules, "rule_warnings": ["[categories] must list category = [words]"]}
+    for cat, words in section.items():
+        category = canon.get(str(cat).strip().lower())
+        if not category or category == "Uncategorised":
+            warnings.append(f"Your rule for \"{cat}\" was skipped: not a category name. Use one of: "
+                            + ", ".join(c for c in CATEGORIES if c != "Uncategorised"))
+            continue
+        if isinstance(words, str):
+            words = [words]
+        rules.setdefault(category, []).extend(str(w) for w in words if str(w).strip())
+    return {"category_rules": rules, "rule_warnings": warnings}
 
 
 def _variables(profile: Profile) -> dict[str, list[str]]:
