@@ -14,11 +14,13 @@ export function GmailConnect({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [days, setDays] = useState(90) // older statements: pick 1 or 2 years
+  const [account, setAccount] = useState('')
 
-  const find = async () => {
+  const find = async (switchAccount = false) => {
     setBusy(true); setError('')
     try {
-      const r = await api.gmailSync({ dry_run: true, since_days: days })
+      const r = await api.gmailSync({ dry_run: true, since_days: days, switch_account: switchAccount })
+      setAccount(r.account || '')
       setCands(r.candidates)
       setPicked(new Set(r.candidates.map((c: Candidate) => c.message_id)))
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
@@ -49,9 +51,14 @@ export function GmailConnect({ onDone }: { onDone: () => void }) {
               <option value={365}>1 year</option>
               <option value={730}>2 years</option>
             </select>
-            <Button onClick={find} disabled={busy}>{busy ? 'Searching…' : 'Find statement emails'}</Button>
+            <Button onClick={() => find()} disabled={busy}>{busy ? 'Searching…' : 'Find statement emails'}</Button>
+            <Button variant="ghost" onClick={() => find(true)} disabled={busy}
+                    title="Opens Google's sign-in in your browser so you can pick the account">
+              Use a different Google account
+            </Button>
           </div>
         )}
+        {account && <p className="text-xs text-muted-foreground">Reading the mailbox of {account}.</p>}
         {cands && cands.length === 0 && <p className="text-sm text-muted-foreground">No new statement emails in this period. Try a longer look-back.</p>}
         {cands && cands.length > 0 && !results && (
           <>

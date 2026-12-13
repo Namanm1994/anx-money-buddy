@@ -115,7 +115,7 @@ export const api = {
   report: () => req<ReportResult>('POST', '/api/report'),
   chat: (message: string) => req<ChatResult>('POST', '/api/chat', { message }),
   overview: () => req<ChatResult>('POST', '/api/overview'),
-  gmailSync: (body: { since_days?: number; dry_run: boolean; confirm_ids?: string[] }) =>
+  gmailSync: (body: { since_days?: number; dry_run: boolean; confirm_ids?: string[]; switch_account?: boolean }) =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     req<any>('POST', '/api/gmail/sync', body),
 }
