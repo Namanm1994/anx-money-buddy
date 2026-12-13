@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { FileUp, Mail, Sparkles, Calculator, Bot, TimerReset, MessageCircleQuestion, X } from 'lucide-react'
+import { FileUp, Mail, Sparkles, Calculator, Bot, TimerReset, TriangleAlert, MessageCircleQuestion, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { api, type IngestResult, type Meta } from '@/lib/api'
@@ -53,6 +53,12 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
         <input ref={fileRef} type="file" multiple accept=".pdf,.csv,.txt" className="hidden"
           onChange={(e) => e.target.files?.length && run('upload', () => api.upload(e.target.files!))} />
       </div>
+      {hosted && (
+        <p role="note" className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+          <span>Password-protected PDFs don't work here. Upload an unlocked copy: download the statement again without a password, or print it to PDF.</span>
+        </p>
+      )}
       <div className="mt-6">
         <label className="mb-1.5 block text-sm text-muted-foreground">Optional: ask a question now. We'll answer it as soon as your statements are loaded.</label>
         {queued

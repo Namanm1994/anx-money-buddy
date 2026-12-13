@@ -136,8 +136,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                        **limiter.usage()},
             "session": {"data": s.label, "statements": len(s.store.statements())},
             "disclaimer": DISCLAIMER,
-            "upload_notice": (f"PDF, CSV or TXT, up to {settings.max_upload_mb} MB each. Files are deleted right after parsing. "
-                              "Password-protected PDFs can't be opened here, so upload an unlocked copy." if settings.is_hosted else
+            "upload_notice": (f"PDF, CSV or TXT, up to {settings.max_upload_mb} MB each. Files are deleted right after parsing."
+                              if settings.is_hosted else
                               "Files stay on this computer. Only redacted aggregates are sent to the language model."),
         }
 
