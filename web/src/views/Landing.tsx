@@ -1,12 +1,15 @@
 import { useRef, useState } from 'react'
-import { FileUp, Mail, Sparkles, ShieldCheck, Calculator, Bot } from 'lucide-react'
+import { FileUp, Mail, Sparkles, ShieldCheck, Calculator, Bot, MessageCircleQuestion, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { api, type IngestResult, type Meta } from '@/lib/api'
 import { IngestResults } from './Statements'
 import { GmailConnect } from './GmailConnect'
+import { AskBox } from './Chat'
 
-export function Landing({ meta, onLoaded }: { meta: Meta; onLoaded: () => void }) {
+export function Landing({ meta, onLoaded, queued, onQueue }: {
+  meta: Meta; onLoaded: () => void; queued: string | null; onQueue: (q: string | null) => void
+}) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [results, setResults] = useState<IngestResult[] | null>(null)
@@ -38,6 +41,17 @@ export function Landing({ meta, onLoaded }: { meta: Meta; onLoaded: () => void }
         {hosted ? <>{sample}{upload}{mail}</> : <>{upload}{mail}{sample}</>}
         <input ref={fileRef} type="file" multiple accept=".pdf,.csv,.txt" className="hidden"
           onChange={(e) => e.target.files?.length && run('upload', () => api.upload(e.target.files!))} />
+      </div>
+      <div className="mt-6">
+        <label className="mb-1.5 block text-sm text-muted-foreground">Optional: ask a question now. We'll answer it as soon as your statements are loaded.</label>
+        {queued
+          ? <div className="flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm">
+              <MessageCircleQuestion className="size-4 shrink-0 text-primary" />
+              <span className="flex-1">{queued}</span>
+              <span className="text-xs text-muted-foreground">answered after loading</span>
+              <Button variant="ghost" size="sm" onClick={() => onQueue(null)} aria-label="Remove question"><X className="size-4" /></Button>
+            </div>
+          : <AskBox onAsk={onQueue} placeholder="e.g. Where am I leaking money?" />}
       </div>
       {!meta.features.gmail && <p className="mt-2 text-xs text-muted-foreground">Connect Gmail is available when running locally.</p>}
       <p className="mt-3 text-xs text-muted-foreground">{meta.upload_notice}</p>

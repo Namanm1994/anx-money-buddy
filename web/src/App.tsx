@@ -9,7 +9,7 @@ import { Landing } from '@/views/Landing'
 import { Home } from '@/views/Home'
 import { Details } from '@/views/Details'
 import { Report } from '@/views/Report'
-import { Chat } from '@/views/Chat'
+import { AskBox, ChatTurns, useChat } from '@/views/Chat'
 
 export default function App() {
   const [meta, setMeta] = useState<Meta | null>(null)
@@ -17,7 +17,9 @@ export default function App() {
   const [showLanding, setShowLanding] = useState(false)
   const [error, setError] = useState('')
   const [tab, setTab] = useState('overview')
-  const [pending, setPending] = useState<string | undefined>()
+  const chat = useChat()
+  // A question typed on the landing page is held until the statements finish loading
+  const [queued, setQueued] = useState<string | null>(null)
   const [ov, setOv] = useState<{ version: number; result: ChatResult | null; loading: boolean; error: string }>({ version: -1, result: null, loading: false, error: '' })
 
   const refresh = useCallback(() => {
@@ -38,8 +40,11 @@ export default function App() {
   if (error) return <div className="p-8 text-destructive">Could not reach the API: {error}</div>
   if (!meta) return <div className="p-8 text-muted-foreground">Loading…</div>
 
-  const loaded = () => { setShowLanding(false); setVersion((v) => v + 1); refresh() }
-  if (meta.session.statements === 0 || showLanding) return <Landing meta={meta} onLoaded={loaded} />
+  const loaded = () => {
+    setShowLanding(false); setVersion((v) => v + 1); refresh()
+    if (queued) { chat.ask(queued); setQueued(null) }
+  }
+  if (meta.session.statements === 0 || showLanding) return <Landing meta={meta} onLoaded={loaded} queued={queued} onQueue={setQueued} />
 
   const wipe = async () => {
     if (!confirm('Delete all loaded statements and analysis from this session?')) return
@@ -58,16 +63,18 @@ export default function App() {
         </div>
       </header>
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          <TabsTrigger value="overview">Home</TabsTrigger>
-          <TabsTrigger value="details">Details</TabsTrigger>
-          <TabsTrigger value="report">Savings report</TabsTrigger>
-          <TabsTrigger value="chat">Ask</TabsTrigger>
-        </TabsList>
-        <TabsContent value="overview"><Home version={version} top={<AgentOverview result={ov.result} loading={ov.loading} error={ov.error} onAsk={(q) => { setPending(q); setTab('chat') }} />} /></TabsContent>
+        <div className="flex flex-wrap items-center gap-3">
+          <TabsList>
+            <TabsTrigger value="overview">Home</TabsTrigger>
+            <TabsTrigger value="details">Details</TabsTrigger>
+            <TabsTrigger value="report">Savings report</TabsTrigger>
+          </TabsList>
+          <AskBox className="min-w-64 flex-1" onAsk={chat.ask} busy={chat.busy} />
+        </div>
+        <ChatTurns turns={chat.turns} onClose={chat.clear} />
+        <TabsContent value="overview"><Home version={version} top={<AgentOverview result={ov.result} loading={ov.loading} error={ov.error} onAsk={chat.ask} />} /></TabsContent>
         <TabsContent value="details"><Details version={version} /></TabsContent>
         <TabsContent value="report"><Report /></TabsContent>
-        <TabsContent value="chat" forceMount className="data-[state=inactive]:hidden"><Chat initial={pending} onConsumed={() => setPending(undefined)} /></TabsContent>
       </Tabs>
       <footer className="mt-10 text-xs text-muted-foreground">{meta.disclaimer}</footer>
     </div>

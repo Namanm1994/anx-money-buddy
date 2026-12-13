@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Send, Wrench } from 'lucide-react'
+import { useCallback, useRef, useState } from 'react'
+import { Send, Wrench, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -9,47 +9,81 @@ import { PlanLine } from '@/components/PlanLine'
 import { Markdown } from '@/components/Markdown'
 import { ChartCard, type ChartSpec } from '@/components/ChartCard'
 import { api, type ChatResult } from '@/lib/api'
+import { cn } from '@/lib/utils'
 
-const SUGGESTIONS = ['Where am I leaking money?', 'Which subscriptions overlap?', 'Why did spending jump in October?', 'If I invest 10000 a month for 15 years?']
+export const SUGGESTIONS = ['Where am I leaking money?', 'Which subscriptions overlap?', 'Why did spending jump in October?', 'If I invest 10000 a month for 15 years?']
 
 type Turn = { q: string; r?: ChatResult; error?: string }
 
-export function Chat({ initial, onConsumed }: { initial?: string; onConsumed?: () => void }) {
+/** Conversation state, owned by App so it survives switching tabs and opening the landing page. */
+export function useChat() {
   const [turns, setTurns] = useState<Turn[]>([])
-  const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
 
-  const asked = useRef<string | null>(null)
-  useEffect(() => {
-    if (initial && asked.current !== initial) { asked.current = initial; onConsumed?.(); ask(initial) }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initial])
-
-  const ask = async (q: string) => {
-    if (!q.trim() || busy) return
-    setBusy(true); setInput('')
+  const ask = useCallback(async (q: string) => {
+    if (!q.trim() || busyRef.current) return
+    busyRef.current = true; setBusy(true)
     setTurns((t) => [...t, { q }])
     try {
       const r = await api.chat(q)
       setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, r } : x)))
     } catch (e) {
       setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, error: (e as Error).message } : x)))
-    } finally { setBusy(false) }
-  }
+    } finally { busyRef.current = false; setBusy(false) }
+  }, [])
+
+  const clear = useCallback(() => setTurns([]), [])
+  return { turns, busy, ask, clear }
+}
+
+/** Single-line question box. Shows the suggested questions while focused and empty. */
+export function AskBox({ onAsk, busy = false, placeholder = 'Ask about your spending…', className, suggestions = true }: {
+  onAsk: (q: string) => void; busy?: boolean; placeholder?: string; className?: string; suggestions?: boolean
+}) {
+  const [input, setInput] = useState('')
+  const [focused, setFocused] = useState(false)
+  const submit = (q: string) => { if (!q.trim() || busy) return; onAsk(q.trim()); setInput('') }
+  const showSuggestions = suggestions && focused && !input
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      {turns.length === 0 && (
-        <div className="flex flex-wrap gap-2">{SUGGESTIONS.map((s) => <Button key={s} variant="outline" size="sm" onClick={() => ask(s)}>{s}</Button>)}</div>
+    <div className={cn('relative', className)}>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); submit(input) }}>
+        <input className="h-9 min-w-0 flex-1 rounded-md border bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-primary" placeholder={placeholder}
+          value={input} maxLength={1000} onChange={(e) => setInput(e.target.value)}
+          onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => setFocused(false), 150)} aria-label="Ask a question" />
+        <Button type="submit" size="sm" className="h-9" disabled={busy || !input.trim()} aria-label="Send"><Send className="size-4" /></Button>
+      </form>
+      {showSuggestions && (
+        <div className="absolute right-0 left-0 z-20 mt-1 rounded-md border bg-card p-1 shadow-lg">
+          {SUGGESTIONS.map((s) => (
+            <button key={s} type="button" className="block w-full rounded px-3 py-1.5 text-left text-sm hover:bg-muted"
+              onMouseDown={(e) => e.preventDefault()} onClick={() => { submit(s); setFocused(false) }}>{s}</button>
+          ))}
+        </div>
       )}
-      {turns.map((t, i) => (
-        <div key={i} className="space-y-2">
-          <div className="ml-auto w-fit max-w-[80%] rounded-lg bg-primary/15 px-3 py-2 text-sm">{t.q}</div>
-          {!t.r && !t.error && <p className="text-sm text-muted-foreground">Thinking…</p>}
-          {t.error && <p className="text-sm text-destructive">{t.error}</p>}
-          {t.r && (
-            <Card>
-              <CardContent className="space-y-3 pt-4">
+    </div>
+  )
+}
+
+/** Answers panel shown under the top bar once a question has been asked. */
+export function ChatTurns({ turns, onClose }: { turns: Turn[]; onClose: () => void }) {
+  if (turns.length === 0) return null
+  return (
+    <Card className="mt-4">
+      <CardContent className="space-y-4 pt-4">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold">Answers</span>
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close answers"><X className="size-4" />Clear</Button>
+        </div>
+        <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
+        {turns.map((t, i) => (
+          <div key={i} className="space-y-2">
+            <div className="ml-auto w-fit max-w-[80%] rounded-lg bg-primary/15 px-3 py-2 text-sm">{t.q}</div>
+            {!t.r && !t.error && <p className="text-sm text-muted-foreground">Thinking…</p>}
+            {t.error && <p className="text-sm text-destructive">{t.error}</p>}
+            {t.r && (
+              <div className="space-y-3 rounded-lg border p-3">
                 <GuardBanner blocked={t.r.blocked} />
                 {!t.r.blocked && <PlanLine plan={t.r.plan} />}
                 {!t.r.blocked && <Markdown text={t.r.answer} />}
@@ -68,17 +102,13 @@ export function Chat({ initial, onConsumed }: { initial?: string; onConsumed?: (
                   </details>
                 )}
                 <LlmSawPanel trace={t.r.trace} />
-              </CardContent>
-            </Card>
-          )}
+              </div>
+            )}
+          </div>
+        ))}
         </div>
-      ))}
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); ask(input) }}>
-        <input className="flex-1 rounded-md border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary" placeholder="Ask about your spending…"
-          value={input} maxLength={1000} onChange={(e) => setInput(e.target.value)} />
-        <Button type="submit" disabled={busy || !input.trim()}><Send className="size-4" /></Button>
-      </form>
-      <p className="text-xs text-muted-foreground">Each question can use up to 3 tool rounds. Facts are re-checked every turn.</p>
-    </div>
+        <p className="text-xs text-muted-foreground">Each question can use up to 3 tool rounds. Facts are re-checked every turn.</p>
+      </CardContent>
+    </Card>
   )
 }
