@@ -9,6 +9,9 @@ Page by page:
 * Lines repeated verbatim on every page (letterhead, page furniture) are kept on
   the first page only, so they cannot glue onto a wrapped narration on later pages.
   Lines that start with a date are never removed: they are transaction rows.
+* Tables whose remarks cell is vertically centred on the row (ICICI: the payee name and
+  "UPI/..." print ABOVE the dated line, the bank ref BELOW it) are re-ordered so each
+  row's wrapped lines follow its dated line; otherwise they glue onto the previous row.
 * Pages with (almost) no text layer are scans. They are reported in `PdfText.scanned`
   so the OCR fallback (fincore.ocr) can read them, locally only.
 """
@@ -76,6 +79,77 @@ def strip_repeated_lines(pages: list[str]) -> list[str]:
     return out
 
 
+_ROW_DATE = re.compile(r"^\s*\d{2}[-/]\d{2}[-/]\d{2,4}\b")
+_MODE_START = re.compile(r"^(UPI|NEFT|IMPS|RTGS|ACH|BIL|MMT|NFS|ATM|VIN|INF|CMS|BY|TO|CLG|EBA|NACH|POS|DCARDFEE|INT)\b[/\- ]", re.I)
+_CONTINUATION = re.compile(r"^(?:\S*/\d{6,}/\S*|(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{1,12})$")  # bank/ref/id line, id tail
+
+
+def _centred_rows(page) -> str | None:
+    """Rebuild a page whose remarks cells are centred on the dated line (ICICI). None = layout not present."""
+    lines = page.extract_text_lines()
+    head = next((i for i, ln in enumerate(lines) if all(w in ln["text"].upper().split() for w in
+                                                         ("DATE", "MODE", "PARTICULARS", "BALANCE"))), None)
+    if head is None:
+        return None
+    all_words = page.extract_words()
+    words = {w["text"].upper(): w for w in all_words if abs(w["top"] - lines[head]["top"]) < 3}
+    if "PARTICULARS" not in words or "DEPOSITS" not in words:
+        return None
+    left, right = words["PARTICULARS"]["x0"] - 4, words["DEPOSITS"]["x0"]
+    body, end = [], len(lines)
+    for i in range(head + 1, len(lines)):
+        ln = lines[i]
+        if _ROW_DATE.match(ln["text"]):
+            body.append(("row", ln))
+        elif left <= ln["x0"] < right:
+            body.append(("cell", ln))
+        else:
+            end = i
+            break
+    if not any(k == "row" for k, _ in body):
+        return None
+    # second pass: redistribute each run
+    out_rows: list[list[str]] = []
+    run: list[str] = []
+    for k, ln in body:
+        if k == "cell":
+            run.append(ln["text"])
+            continue
+        if out_rows:
+            cut = _split_run(run)
+            out_rows[-1].extend(run[:cut])
+            run = run[cut:]
+        # a remark whose middle line sits level with the dated line: date + amounts first, then the lines
+        # above (payee name), then that middle line; the lines below follow with the next run
+        same = [w for w in all_words if abs(w["top"] - ln["top"]) < 2]
+        inside = [w["text"] for w in same if w["x0"] >= left and w["x1"] <= right + 2]
+        if inside and _MODE_START.match(inside[0]):
+            outside = " ".join(w["text"] for w in same if not (w["x0"] >= left and w["x1"] <= right + 2))
+            out_rows.append([outside] + run + [" ".join(inside)])
+        else:
+            out_rows.append([ln["text"]] + run)
+        run = []
+    if out_rows:
+        out_rows[-1].extend(run)
+    text_lines = [ln["text"] for ln in lines[:head + 1]] + [t for r in out_rows for t in r]
+    text_lines += [ln["text"] for ln in lines[end:]] if end < len(lines) else []
+    return "\n".join(text_lines)
+
+
+def _split_run(run: list[str]) -> int:
+    """Lines between two dated rows: how many belong to the row above (its ref / id tail)."""
+    mode = next((i for i, t in enumerate(run) if _MODE_START.match(t)), None)
+    if mode is None:
+        cut = 0
+        while cut < len(run) and _CONTINUATION.match(run[cut].strip()):
+            cut += 1
+        return cut
+    cut = mode
+    while cut > 0 and not _CONTINUATION.match(run[cut - 1].strip()):
+        cut -= 1  # payee-name lines above the mode line belong to the next row
+    return cut
+
+
 def pdf_pages(data: bytes, passwords: list[str] | None = None) -> PdfText:
     import pdfplumber
 
@@ -85,7 +159,12 @@ def pdf_pages(data: bytes, passwords: list[str] | None = None) -> PdfText:
     with pdfplumber.open(io.BytesIO(plain)) as pdf:
         for i, page in enumerate(pdf.pages):
             try:
-                text = page.dedupe_chars().extract_text() or ""
+                clean = page.dedupe_chars()
+                text = clean.extract_text() or ""
+                try:
+                    text = _centred_rows(clean) or text
+                except Exception:  # noqa: BLE001 - layout heuristics never block extraction
+                    pass
             except Exception:  # noqa: BLE001 - odd fonts: fall back to the plain extractor
                 text = page.extract_text() or ""
             if len(re.sub(r"\s", "", text)) < MIN_TEXT_CHARS:

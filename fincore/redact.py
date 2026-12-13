@@ -21,7 +21,7 @@ TOKEN_RE = re.compile(r"\[(?:[A-Z]+)(?:_\d+)?\]")
 
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("EMAIL", re.compile(r"\b[\w.+-]+@[\w-]+\.[A-Za-z][\w.]*\b")),
-    ("UPI", re.compile(r"\b[\w.]{2,}@[A-Za-z]{2,}\b")),  # no hyphen: HDFC writes UPI-<payee>-<vpa>
+    ("UPI", re.compile(r"\b[\w.]{2,}@(?:[A-Za-z]{2,}\b|(?=[/\s]|$))")),  # also a handle cut at "@"  # no hyphen: HDFC writes UPI-<payee>-<vpa>
     ("IBAN", re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")),
     ("PAN", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")),
     ("IFSC", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b")),
@@ -59,6 +59,9 @@ def _sub(token_map: "TokenMap", kind: str, m: re.Match) -> str:
         return m.group(1) + token_map.token(kind, m.group(2))
     return token_map.token(kind, m.group(0))
 
+
+_TITLE_LEAD = re.compile(r"^(?:MR|MRS|MS|MISS|SHRI|SMT|KUMARI)\.?\s+[A-Za-z]", re.I)
+_UTR = re.compile(r"[A-Z]{4}[A-Z0-9]?\d{9,}", re.I)  # NEFT/RTGS UTR: bank code + digits (IDIBH27260179305)
 
 _TRANSFER_TO = re.compile(r"(\b(?:TRANSFER\s+TO|TRANSFER\s+FROM|TRF\s+TO|TRF\s+FROM|BY\s+TRANSFER|TO|FROM|SENT\s+TO|"
                           r"RECEIVED\s+FROM)[\s:\-]+)([A-Z][A-Za-z]+(?: [A-Z][A-Za-z]+){1,3})")
@@ -127,6 +130,8 @@ class Redactor:
         merchant = is_merchant_vpa(vpa) or match_merchant(payee) is not None or business_hint(payee, vpa)[0]
         if not payee:
             payee_out = ""
+        elif _TITLE_LEAD.match(payee) or TOKEN_RE.search(payee):  # "Mrs Asha [NAME_1]": family of the holder
+            payee_out = self.map.token("PERSON", payee)
         elif merchant:
             payee_out = payee
         else:
@@ -148,10 +153,11 @@ class Redactor:
             head, _, rest = text.strip()[5:].partition("-")
             party = self.map.token("PERSON", head) if _looks_like_person(head) else head
             return "SEPA-" + party + ("-" + rest if rest else "")
-        if not re.match(r"^(NEFT|IMPS|RTGS)", text.strip(), re.I):
+        if not re.search(r"(?:^|\s)(NEFT|IMPS|RTGS)\b", text.strip(), re.I):
             return text
         parts = re.split(r"([-/])", text)
-        return "".join(self.map.token("PERSON", p) if _looks_like_person(p) else p for p in parts)
+        return "".join(self.map.token("PERSON", p) if _looks_like_person(p) else "[REF]" if _UTR.fullmatch(p.strip())
+                       else p for p in parts)
 
     def _regex(self, text: str) -> str:
         for name_re in self._name_res:

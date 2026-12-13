@@ -397,11 +397,82 @@ class HdfcSavingsParser(_Bank):
         return parse_savings(text, file_id, self.institution, self.joiner)
 
 
+# ICICI remarks: "<payee name> UPI/<payee, cut>/<vpa>/<note>/<bank> <BANK>/<ref>/<txn id> <id tail>"
+_ICICI_UPI = re.compile(r"^(?P<lead>[^/]*?)\s*UPI/(?P<payee>[^/]*)/(?P<vpa>[^/\s]*)/?(?P<rest>.*)$")
+_ICICI_REF = re.compile(r"\s*\S*/(?P<ref>\d{9,})/\S*(?:\s+[A-Za-z0-9]{1,12})*\s*$")
+
+
+def icici_upi(desc: str) -> str:
+    """Rewrite an ICICI UPI remark into UPI/<ref>/<payee>/<vpa>/<note>, the form categorisation and masking read.
+    The full payee name (the line above the mode line) wins over the cut one; the bank txn id is dropped."""
+    m = _ICICI_UPI.match(desc)
+    if not m:
+        return desc
+    rest, ref = m.group("rest"), ""
+    r = _ICICI_REF.search(rest)
+    if r:
+        ref, rest = r.group("ref"), rest[:r.start()]
+    payee = (m.group("lead") or m.group("payee")).strip()
+    note = rest.strip(" /")
+    return "/".join(["UPI", ref, payee, m.group("vpa")] + ([note] if note else []))
+
+
+_ICICI_TABLE = re.compile(r"(?i)statement of transactions in .*?account\s*(?:number)?\s*:?\s*([X\d]{6,})")
+_SUBTOTAL = re.compile(r"(?i)^\s*total\s*:")
+
+
+def icici_account_sections(text: str) -> dict[str, str]:
+    """Account number -> that account's text: the preamble (header lines) plus every table section
+    headed "Statement of Transactions in ... Account <n>", with per-page "Total:" subtotal rows removed."""
+    lines = text.splitlines()
+    starts = [(i, m.group(1)) for i, ln in enumerate(lines) if (m := _ICICI_TABLE.search(ln))]
+    if not starts:
+        return {}
+    preamble = [ln for ln in lines[:starts[0][0]] if not _SUBTOTAL.match(ln)]
+    out: dict[str, list[str]] = {}
+    for n, (i, acct) in enumerate(starts):
+        end = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
+        body = lines[i:end]
+        cut = next((k for k, ln in enumerate(body) if _SUBTOTAL.match(ln)), None)
+        out.setdefault(acct, list(preamble) if acct not in out else [])
+        out[acct].extend(body[:cut] if cut is not None else body)
+    return {a: "\n".join(ls) for a, ls in out.items()}
+
+
 class IciciSavingsParser(HdfcSavingsParser):
     format_id, label, bank, institution = "icici_savings", "ICICI Bank account statement", "icici", "ICICI Bank"
     joiner = " "
     markers = ("transaction remarks", "withdrawal amount", "deposit amount", "particulars", "withdrawals", "deposits",
                "balance")
+
+    def parse(self, text: str, file_id: str) -> Statement:
+        sections = icici_account_sections(text)
+        if not sections:
+            stmt = super().parse(text, file_id)
+        else:
+            # One file can hold several accounts, each table cut by per-page "Total:" rows. Parse the busiest
+            # account (pages joined, subtotal rows dropped) and say which others were left out.
+            parsed = []
+            for acct, body in sections.items():
+                try:
+                    st = super().parse(body, file_id)
+                except ParseError:
+                    continue
+                label = account_label(AccountKind.SAVINGS, acct[-4:])
+                st.account_id = label
+                for t in st.transactions:
+                    t.account_id = label
+                parsed.append(st)
+            if not parsed:
+                raise ParseError("no transactions found")
+            parsed.sort(key=lambda s: len(s.transactions), reverse=True)
+            stmt = parsed[0]
+            for other in parsed[1:]:
+                stmt.warnings.append(f"This file also has account ending {other.account_id[-4:]} "
+                                     f"({len(other.transactions)} rows); only the account with the most rows was imported.")
+        for t in stmt.transactions:
+            t.description = icici_upi(t.description)
+        return stmt
 
 
 for _p in (HdfcCardParser(), IciciCardParser(), HdfcSavingsParser(), IciciSavingsParser()):
