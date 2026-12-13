@@ -56,6 +56,8 @@ def parse_text(text: str, file_id: str) -> Statement:
     parser = detect(text)
     stmt = parser.parse(text, file_id)
     stmt.format_id = parser.format_id
+    from fincore.parsers.currency import apply_document_currency
+    apply_document_currency(stmt, text)
     for i, txn in enumerate(stmt.transactions):
         txn.assign_id(i)
     return stmt

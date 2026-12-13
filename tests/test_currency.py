@@ -63,3 +63,38 @@ def test_single_currency_has_no_note():
     ingest_text(store, HDFC_SAV, "f", Profile())
     out = run_tool("get_spend_summary", store, FactSheet(), {"period": "all"})
     assert "currency_note" not in out and out["currency"]["code"] == "INR"
+
+
+# ---- currency read from the document, bank default as fallback ----
+from fincore.parsers import parse_text  # noqa: E402
+from fincore.parsers.currency import detect_currency  # noqa: E402
+from test_european_banks import DE_PDF_TEXT, REVOLUT_CSV  # noqa: E402
+from test_indian_banks import HDFC_CARD, ICICI_CARD  # noqa: E402
+
+
+def test_detect_currency_signals():
+    assert detect_currency("Date Transaction Description Amount (in Rs.)") == "INR"
+    assert detect_currency("Betrag (EUR) 12,50 € 3,00 €") == "EUR"
+    assert detect_currency("one foreign charge USD 72.00") is None  # too weak to override anything
+
+
+def test_indian_card_with_one_foreign_charge_stays_inr_without_warning():
+    st = parse_text(ICICI_CARD, "f")
+    assert st.currency == "INR" and not any("currency" in w.lower() or "shows amounts" in w for w in st.warnings)
+    assert parse_text(HDFC_CARD, "f").currency == "INR"
+
+
+def test_document_currency_overrides_bank_default_and_warns():
+    usd = DE_PDF_TEXT.replace("Buchung Valuta Vorgang Soll Haben", "Buchung Valuta Vorgang Betrag (USD)")
+    st = parse_text(usd, "f")
+    assert st.currency == "USD" and st.currency_source == "document"
+    assert any("shows amounts in USD" in w and "EUR" in w for w in st.warnings)
+
+
+def test_currency_field_wins_over_text_but_mismatch_is_flagged():
+    gbp = REVOLUT_CSV.replace(",EUR,", ",GBP,")
+    st = parse_text(gbp, "f")
+    assert st.currency == "GBP" and not st.warnings or all("currency field" not in w for w in st.warnings)
+    mixed = gbp + "\n" + "Note: amounts (EUR) " + "€ " * 10 + "\n"
+    st2 = parse_text(mixed, "f")
+    assert st2.currency == "GBP" and any("currency field says GBP" in w for w in st2.warnings)

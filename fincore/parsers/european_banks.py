@@ -229,6 +229,7 @@ def parse_csv_spec(spec: CsvSpec, text: str, file_id: str) -> Statement:
     account_digits = _iban_digits(" ".join(" ".join(r) for r in preamble)) or _iban_digits(text[:3000])
     account_id = account_label(spec.kind, account_digits or "0000")
     currency = spec.default_currency
+    currency_from_field = False
     txns: list[Transaction] = []
     tail: list[list[str]] = []
     for row in body:
@@ -261,6 +262,7 @@ def parse_csv_spec(spec: CsvSpec, text: str, file_id: str) -> Statement:
             continue
         if c_cur is not None and re.fullmatch(r"[A-Za-z]{3}", cell(row, c_cur)):
             currency = cell(row, c_cur).upper()
+            currency_from_field = True
         txns.append(Transaction(
             account_id=account_id, account_kind=spec.kind, date=d,
             description=_describe(cell(row, c_cp), cell(row, c_purpose), cell(row, c_type))[:300],
@@ -280,6 +282,8 @@ def parse_csv_spec(spec: CsvSpec, text: str, file_id: str) -> Statement:
     stmt = Statement(file_id=file_id, account_id=account_id, account_kind=spec.kind, institution=spec.institution,
                      period_start=min(dates), period_end=max(dates), opening_balance=opening,
                      closing_balance=closing, transactions=txns, currency=currency)
+    if currency_from_field:
+        stmt.currency_source = "field"
     if opening is None or closing is None:
         stmt.warnings.append("The export has no opening/closing balance, so totals cannot be cross-checked.")
     return stmt
@@ -462,7 +466,8 @@ class Camt053Parser(StatementParser):
         if stmt_el is None:
             raise ParseError("no statement element")
         iban = _txt(stmt_el, "Acct", "Id", "IBAN") or _txt(stmt_el, "Acct", "Id", "Othr", "Id")
-        currency = _txt(stmt_el, "Acct", "Ccy") or "EUR"
+        currency = _txt(stmt_el, "Acct", "Ccy") or (amt.get("Ccy") if (amt := next(
+            (e for e in stmt_el.iter() if _local(e.tag) == "Amt"), None)) is not None else None) or "EUR"
         account_id = account_label(AccountKind.SAVINGS, iban or "0000")
         opening = closing = None
         for bal in (c for c in stmt_el if _local(c.tag) == "Bal"):
@@ -506,7 +511,8 @@ class Camt053Parser(StatementParser):
                          institution=_txt(stmt_el, "Acct", "Svcr", "FinInstnId", "Nm") or "Bank (CAMT.053)",
                          period_start=date.fromisoformat(start) if start else min(dates),
                          period_end=date.fromisoformat(end) if end else max(dates),
-                         opening_balance=opening, closing_balance=closing, transactions=txns, currency=currency)
+                         opening_balance=opening, closing_balance=closing, transactions=txns, currency=currency,
+                         currency_source="field")
 
 
 # ---------------------------------------------------------------- MT940
@@ -568,7 +574,8 @@ class Mt940Parser(StatementParser):
         dates = [t.date for t in txns]
         return Statement(file_id=file_id, account_id=account_id, account_kind=AccountKind.SAVINGS,
                          institution="Bank (MT940)", period_start=min(dates), period_end=max(dates),
-                         opening_balance=opening, closing_balance=closing, transactions=txns, currency=currency)
+                         opening_balance=opening, closing_balance=closing, transactions=txns, currency=currency,
+                         currency_source="field" if opening is not None or closing is not None else "default")
 
 
 def _mt86(value: str) -> str:
