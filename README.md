@@ -116,6 +116,7 @@ Ingest, passwords and the report are never MCP tools. `sync_gmail_statements` ex
    `[gmail] senders` in `profile.local.toml`; that replaces the built-in list. After fetching, each email's From is
    checked against the list again, and the sender's bank decides which password patterns are tried first.
    Emails from other senders, without a PDF, or with a statement format the app cannot read are not offered again.
+   The search looks back 1 year by default (3 months to 2 years in the UI).
 4. UI → Connect Gmail → Find statement emails → confirm → import. First run opens a browser for consent.
 
 ### Docker

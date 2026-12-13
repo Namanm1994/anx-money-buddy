@@ -115,7 +115,7 @@ def build_mcp(settings: Settings, session_provider: Callable[[], Session], local
 
         if settings.gmail_enabled:
             @mcp.tool(annotations=READ_ONLY)
-            def sync_gmail_statements(since_days: int = 60) -> str:
+            def sync_gmail_statements(since_days: int = 365) -> str:
                 """Local only. Lists new bank statement emails in Gmail (from the local sender allowlist).
                 Importing needs the user's confirmation in the app; this tool never imports or takes secrets."""
                 from fincore import gmail
@@ -123,12 +123,12 @@ def build_mcp(settings: Settings, session_provider: Callable[[], Session], local
                 s = session_provider()
                 service = gmail.get_service(settings.gmail_credentials_path, settings.gmail_token_path, interactive=False)
                 out = gmail.sync(service, s.store, s.profile, make_sandbox(settings), settings,
-                                 date.today() - timedelta(days=max(1, min(since_days, 400))), dry_run=True)
+                                 date.today() - timedelta(days=max(1, min(since_days, 730))), dry_run=True)
                 return json.dumps(out, default=str)
 
     if local_stdio and settings.gmail_enabled:
         @mcp.tool()
-        def sync_gmail_statements(since_days: int = 60, dry_run: bool = True) -> str:
+        def sync_gmail_statements(since_days: int = 365, dry_run: bool = True) -> str:
             """Local only. Find (dry_run=true) or import bank statement PDFs from the user's Gmail, using the
             sender allowlist in the local profile. Takes no secrets; returns redacted per-file summaries."""
             from fincore import gmail
@@ -136,7 +136,7 @@ def build_mcp(settings: Settings, session_provider: Callable[[], Session], local
             s = session_provider()
             service = gmail.get_service(settings.gmail_credentials_path, settings.gmail_token_path, interactive=False)
             out = gmail.sync(service, s.store, s.profile, make_sandbox(settings), settings,
-                             date.today() - timedelta(days=max(1, min(since_days, 400))), dry_run=dry_run)
+                             date.today() - timedelta(days=max(1, min(since_days, 730))), dry_run=dry_run)
             return json.dumps(out, default=str)
 
     return mcp

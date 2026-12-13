@@ -42,7 +42,7 @@ class ChatIn(BaseModel):
 
 
 class GmailSyncIn(BaseModel):
-    since_days: int = Field(default=60, ge=1, le=400)
+    since_days: int = Field(default=365, ge=1, le=730)  # = gmail.DEFAULT_LOOKBACK_DAYS / MAX_LOOKBACK_DAYS
     dry_run: bool = True
     confirm_ids: list[str] | None = None
 

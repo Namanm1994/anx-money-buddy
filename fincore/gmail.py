@@ -37,6 +37,12 @@ DEFAULT_SENDERS: dict[str, str] = {
 }
 
 
+# First sync looks back a year: banks email statements monthly or less often, and a shorter window
+# found nothing on a real mailbox. UI, API and MCP all use these.
+DEFAULT_LOOKBACK_DAYS = 365
+MAX_LOOKBACK_DAYS = 730
+
+
 class GmailNotConfigured(RuntimeError):
     pass
 

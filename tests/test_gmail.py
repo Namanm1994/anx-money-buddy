@@ -128,3 +128,13 @@ def test_hint_from_sender_domain_unlocks_bank_password(store, settings, monkeypa
     svc = FakeGmailService({"m5": ("estatement@icicibank.com", [("s.pdf", b"%PDF")])})
     gmail.sync(svc, store, Profile(), InProcessSandbox(), settings, date(2026, 6, 1), dry_run=False)
     assert seen["hint"] == "ICICI Bank" and store.seen_message("m5")
+
+
+def test_lookback_defaults_agree():
+    import inspect
+    from fincore.server.app import GmailSyncIn
+    assert gmail.DEFAULT_LOOKBACK_DAYS == 365
+    assert GmailSyncIn().since_days == gmail.DEFAULT_LOOKBACK_DAYS
+    assert GmailSyncIn(since_days=gmail.MAX_LOOKBACK_DAYS).since_days == 730
+    from fincore.server import mcp_server
+    assert "since_days: int = 365" in inspect.getsource(mcp_server)
