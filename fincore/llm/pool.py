@@ -29,6 +29,7 @@ import logging
 import os
 import re
 import sqlite3
+from pathlib import Path
 import threading
 import time
 from dataclasses import dataclass, field
@@ -114,6 +115,20 @@ def parse_routes(raw: str) -> list[Route]:
     return routes
 
 
+def _dotenv_value(name: str) -> str:
+    """A route key written in .env. pydantic-settings reads .env only for Settings fields and never exports it,
+    so OPENROUTER_API_KEY=... in .env was invisible to os.environ and every route looked keyless. Read on demand
+    and not copied into os.environ, so child processes (the parse sandbox) never inherit the keys."""
+    try:
+        from dotenv import dotenv_values
+    except ImportError:  # pragma: no cover - python-dotenv ships with pydantic-settings
+        return ""
+    env_file = Path(os.environ.get("ENV_FILE", ".env"))
+    if not env_file.exists():
+        return ""
+    return str(dotenv_values(env_file).get(name) or "")
+
+
 class ProviderPool:
     def __init__(self, routes: list[Route], timeout: float = 30.0, switch_at: float = 0.8,
                  transport: httpx.BaseTransport | None = None, clock: Callable[[], float] = time.time,
@@ -139,7 +154,7 @@ class ProviderPool:
 
     # -- route clients -------------------------------------------------
     def _key(self, route: Route) -> str:
-        return os.environ.get(route.api_key_env, "")
+        return os.environ.get(route.api_key_env, "") or _dotenv_value(route.api_key_env)
 
     def client_for(self, route: Route) -> OpenAICompatClient:
         if route._client is None:
