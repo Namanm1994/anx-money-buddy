@@ -31,6 +31,13 @@ def test_wrong_password_is_reported_without_details(store, settings):
     assert res.status == "error" and "password patterns" in res.error
 
 
+def test_hosted_encrypted_pdf_asks_for_unlocked_copy(store, settings):
+    _, text = generate()[0]
+    hosted = settings.model_copy(update={"deploy_mode": "hosted"})
+    res = ingest_pdf(store, "x.pdf", make_pdf(text, password="secret"), Profile(), InProcessSandbox(), hosted)
+    assert res.status == "error" and "unlocked copy" in res.error and "profile" not in res.error
+
+
 def test_load_profile(tmp_path):
     p = tmp_path / "profile.local.toml"
     p.write_text('[profile]\nnames=["A B"]\ndob="1990-01-02"\n[passwords]\ndefault=["{dob_ddmmyyyy}"]\n[gmail]\nsenders=["s@x.example"]\n')

@@ -1,12 +1,15 @@
 import { useRef, useState } from 'react'
-import { FileUp, Mail, Sparkles, ShieldCheck, Calculator, Bot, MessageCircleQuestion, X } from 'lucide-react'
+import { FileUp, Mail, Sparkles, Calculator, Bot, TimerReset, TriangleAlert, MessageCircleQuestion, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { api, type IngestResult, type Meta } from '@/lib/api'
 import { IngestResults } from './Statements'
 import { GmailConnect } from './GmailConnect'
 import { AskBox } from './Chat'
+import { PrivacySteps } from '@/components/PrivacySteps'
 import { BrandMark } from '@/components/BrandMark'
+
+const GMAIL_HOSTED_NOTE = 'Gmail Connect is available only when you run the app locally, not in the hosted version.'
 
 export function Landing({ meta, onLoaded, queued, onQueue }: {
   meta: Meta; onLoaded: () => void; queued: string | null; onQueue: (q: string | null) => void
@@ -29,7 +32,15 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
 
   const sample = <Button size="lg" variant={hosted ? 'default' : 'outline'} disabled={!!busy} onClick={() => run('sample', api.sample)}><Sparkles className="size-4" /> Try with sample data</Button>
   const upload = <Button size="lg" variant={hosted ? 'outline' : 'default'} disabled={!!busy} onClick={() => fileRef.current?.click()}><FileUp className="size-4" /> Upload statements</Button>
-  const mail = <Button size="lg" variant="outline" disabled={!meta.features.gmail || !!busy} onClick={() => setGmail(true)} title={meta.features.gmail ? '' : 'Available when running locally'}><Mail className="size-4" /> Connect Gmail</Button>
+  const mail = meta.features.gmail
+    ? <Button size="lg" variant="outline" disabled={!!busy} onClick={() => setGmail(true)}><Mail className="size-4" /> Connect Gmail</Button>
+    : <Button size="lg" variant="outline" disabled title={GMAIL_HOSTED_NOTE} className="h-auto py-1.5">
+        <Mail className="size-4" />
+        <span className="flex flex-col items-start leading-tight">
+          <span>Connect Gmail</span>
+          <span className="text-[11px] font-normal text-muted-foreground">Local version only</span>
+        </span>
+      </Button>
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-16">
@@ -43,6 +54,12 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
         <input ref={fileRef} type="file" multiple accept=".pdf,.csv,.txt" className="hidden"
           onChange={(e) => e.target.files?.length && run('upload', () => api.upload(e.target.files!))} />
       </div>
+      {hosted && (
+        <p role="note" className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+          <span>Password-protected PDFs don't work here. Upload an unlocked copy: download the statement again without a password, or print it to PDF.</span>
+        </p>
+      )}
       <div className="mt-6">
         <label className="mb-1.5 block text-sm text-muted-foreground">Optional: ask a question now. We'll answer it as soon as your statements are loaded.</label>
         {queued
@@ -54,18 +71,20 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
             </div>
           : <AskBox onAsk={onQueue} placeholder="e.g. Where am I leaking money?" />}
       </div>
-      {!meta.features.gmail && <p className="mt-2 text-xs text-muted-foreground">Connect Gmail is available when running locally.</p>}
       <p className="mt-3 text-xs text-muted-foreground">{meta.upload_notice}</p>
       {busy && <p className="mt-4 text-sm text-muted-foreground">Working…</p>}
       {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
       {gmail && <div className="mt-6"><GmailConnect onDone={onLoaded} /></div>}
       {results && <div className="mt-6"><IngestResults results={results} /></div>}
 
-      <div className="mt-12 grid gap-3 sm:grid-cols-3">
+      <PrivacySteps meta={meta} />
+
+      <div className="mt-6 grid gap-3 sm:grid-cols-2">
         {[
-          { icon: ShieldCheck, t: 'Private by design', d: 'Names, account numbers, UPI IDs and PAN are replaced with tokens before anything is stored or sent.' },
           { icon: Calculator, t: 'Exact numbers', d: 'Code does every calculation. The AI can only point at figures, so it cannot misquote them.' },
-          { icon: Bot, t: 'Works with your AI', d: 'The same read-only tools are available over MCP for Claude Desktop and other clients.' },
+          hosted
+            ? { icon: TimerReset, t: 'Nothing kept', d: 'Your data lives in memory for this browser session only. Press Delete data at any time, and it is wiped automatically after 2 hours idle.' }
+            : { icon: Bot, t: 'Works with your AI', d: 'The same read-only tools are available over MCP for Claude Desktop and other clients.' },
         ].map(({ icon: Icon, t, d }) => (
           <Card key={t}><CardContent className="pt-4"><Icon className="size-5 text-primary" /><div className="mt-2 text-sm font-semibold">{t}</div><p className="mt-1 text-xs text-muted-foreground">{d}</p></CardContent></Card>
         ))}
