@@ -13,11 +13,12 @@ export function GmailConnect({ onDone }: { onDone: () => void }) {
   const [results, setResults] = useState<IngestResult[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [days, setDays] = useState(90) // older statements: pick 1 or 2 years
 
   const find = async () => {
     setBusy(true); setError('')
     try {
-      const r = await api.gmailSync({ dry_run: true, since_days: 120 })
+      const r = await api.gmailSync({ dry_run: true, since_days: days })
       setCands(r.candidates)
       setPicked(new Set(r.candidates.map((c: Candidate) => c.message_id)))
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
@@ -25,7 +26,7 @@ export function GmailConnect({ onDone }: { onDone: () => void }) {
   const importNow = async () => {
     setBusy(true); setError('')
     try {
-      const r = await api.gmailSync({ dry_run: false, since_days: 120, confirm_ids: [...picked] })
+      const r = await api.gmailSync({ dry_run: false, since_days: days, confirm_ids: [...picked] })
       setResults(r.results)
       if (r.results.some((x: IngestResult) => x.status === 'added')) onDone()
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
@@ -35,11 +36,23 @@ export function GmailConnect({ onDone }: { onDone: () => void }) {
     <Card>
       <CardHeader>
         <CardTitle>Import statements from Gmail</CardTitle>
-        <CardDescription>Read-only access. Only emails from the bank senders in your local profile are searched; PDFs are decrypted with your local password patterns and deleted after parsing.</CardDescription>
+        <CardDescription>Read-only access. Only statement emails from the supported banks (or the senders in your local profile) are searched; PDFs are decrypted with your local password patterns and deleted after parsing.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {!cands && <Button onClick={find} disabled={busy}>{busy ? 'Connecting…' : 'Find statement emails'}</Button>}
-        {cands && cands.length === 0 && <p className="text-sm text-muted-foreground">No new statement emails found.</p>}
+        {(!cands || cands.length === 0) && !results && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-sm text-muted-foreground" htmlFor="gmail-days">Look back</label>
+            <select id="gmail-days" className="h-9 rounded-md border bg-background px-2 text-sm" value={days}
+                    onChange={(e) => { setDays(Number(e.target.value)); setCands(null) }} disabled={busy}>
+              <option value={90}>3 months</option>
+              <option value={180}>6 months</option>
+              <option value={365}>1 year</option>
+              <option value={730}>2 years</option>
+            </select>
+            <Button onClick={find} disabled={busy}>{busy ? 'Searching…' : 'Find statement emails'}</Button>
+          </div>
+        )}
+        {cands && cands.length === 0 && <p className="text-sm text-muted-foreground">No new statement emails in this period. Try a longer look-back.</p>}
         {cands && cands.length > 0 && !results && (
           <>
             <ul className="space-y-1 text-sm">
