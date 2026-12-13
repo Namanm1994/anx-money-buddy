@@ -105,8 +105,18 @@ def main() -> None:
             print(f"  warning: {w}")
         stored = [t for t in store.transactions() if t.file_id == res.file_id]
         print(f"\n{'date':<11}{'dir':<7}{'amount':>14}  {'category':<20}{'parsed (raw, local only)':<46}stored / LLM sees (redacted)")
-        raw_rows = raw.transactions if raw else [None] * len(stored)
-        for r, t in list(zip(raw_rows, stored))[: args.rows]:
+        # pair each stored row with its parsed row by date, amount and direction (the store orders
+        # same-day rows by id, not by statement order, so pairing by position would mix them up)
+        pool = list(raw.transactions) if raw else []
+
+        def _match(t):
+            r = next((r for r in pool if (r.date, r.amount, r.direction) == (t.date, t.amount, t.direction)), None)
+            if r is not None:
+                pool.remove(r)
+            return r
+
+        for t in stored[: args.rows]:
+            r = _match(t)
             raw_desc = (r.description if r else "")[:44]
             print(f"{t.date.isoformat():<11}{t.direction:<7}{t.amount:>14}  {t.category[:19]:<20}{raw_desc:<46}{t.description[:60]}")
         if len(stored) > args.rows:
