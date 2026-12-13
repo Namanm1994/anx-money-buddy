@@ -13,7 +13,7 @@ from __future__ import annotations
 import base64
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import datetime, date
 from pathlib import Path
 from typing import Any
 
@@ -90,8 +90,20 @@ def build_query(senders: list[str], since: date) -> str:
             f"after:{since.strftime('%Y/%m/%d')}")
 
 
-def get_service(credentials_path: Path, token_path: Path, interactive: bool = True) -> Any:
-    """Load token.json, refresh it, or run the one-time browser consent."""
+def archive_token(token_path: Path) -> Path | None:
+    """Set the saved Google sign-in aside (renamed, never deleted) so the next connect asks for an account."""
+    if not token_path.exists():
+        return None
+    target = token_path.with_name(f"{token_path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak{token_path.suffix}")
+    token_path.rename(target)
+    return target
+
+
+def get_service(credentials_path: Path, token_path: Path, interactive: bool = True,
+                choose_account: bool = False) -> Any:
+    """Load token.json, refresh it, or run the one-time browser consent.
+
+    choose_account=True sets the saved sign-in aside and opens Google's account picker."""
     try:
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
@@ -100,6 +112,8 @@ def get_service(credentials_path: Path, token_path: Path, interactive: bool = Tr
     except ImportError as exc:  # pragma: no cover
         raise GmailNotConfigured("Install the optional 'gmail' extra: pip install .[gmail]") from exc
     creds = None
+    if choose_account and interactive:
+        archive_token(token_path)
     if token_path.exists():
         creds = Credentials.from_authorized_user_file(str(token_path), SCOPES)
     if creds and creds.expired and creds.refresh_token:
@@ -113,7 +127,7 @@ def get_service(credentials_path: Path, token_path: Path, interactive: bool = Tr
         if not credentials_path.exists():
             raise GmailNotConfigured("credentials.json is missing (see README: Gmail setup).")
         flow = InstalledAppFlow.from_client_secrets_file(str(credentials_path), SCOPES)
-        creds = flow.run_local_server(port=0, open_browser=True)
+        creds = flow.run_local_server(port=0, open_browser=True, prompt="select_account")  # always show the picker
         token_path.write_text(creds.to_json(), encoding="utf-8")
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
@@ -182,7 +196,11 @@ def sync(service: Any, store: Store, profile: Profile, sandbox: ParseSandbox, se
     query = build_query(allowlist, since)
     candidates = list_candidates(service, query, store, allowlist=allowlist)
     if dry_run:
-        return {"dry_run": True, "candidates": [c.public() for c in candidates]}
+        try:  # shown locally so the user can tell which mailbox was read; never sent to an LLM
+            account = service.users().getProfile(userId="me").execute().get("emailAddress", "")
+        except Exception:  # noqa: BLE001
+            account = ""
+        return {"dry_run": True, "account": account, "candidates": [c.public() for c in candidates]}
     chosen = [c for c in candidates if confirm_ids is None or c.message_id in set(confirm_ids)]
     results: list[dict] = []
     with sandbox.batch():  # one remote sandbox per sync

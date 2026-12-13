@@ -45,6 +45,7 @@ class GmailSyncIn(BaseModel):
     since_days: int = Field(default=90, ge=1, le=730)  # = gmail.DEFAULT_LOOKBACK_DAYS / MAX_LOOKBACK_DAYS
     dry_run: bool = True
     confirm_ids: list[str] | None = None
+    switch_account: bool = False  # set the saved Google sign-in aside and show Google's account picker
 
 
 def _model_label(settings: Settings) -> str:
@@ -258,7 +259,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(403, "Gmail is available when running locally.")
         from fincore import gmail
         try:
-            service = gmail.get_service(settings.gmail_credentials_path, settings.gmail_token_path)
+            service = gmail.get_service(settings.gmail_credentials_path, settings.gmail_token_path,
+                                        choose_account=body.switch_account and body.dry_run)
             out = gmail.sync(service, s.store, s.profile, make_sandbox(settings), settings,
                              date.today() - timedelta(days=body.since_days), body.dry_run, body.confirm_ids)
         except gmail.GmailNotConfigured as exc:

@@ -139,3 +139,19 @@ def test_lookback_defaults_agree():
     assert GmailSyncIn(since_days=gmail.MAX_LOOKBACK_DAYS).since_days == 730
     from fincore.server import mcp_server
     assert "since_days: int = 90" in inspect.getsource(mcp_server)
+
+
+def test_archive_token_renames_and_never_deletes(tmp_path):
+    tok = tmp_path / "token.json"
+    tok.write_text("{}", encoding="utf-8")
+    moved = gmail.archive_token(tok)
+    assert not tok.exists() and moved.exists() and moved.read_text(encoding="utf-8") == "{}"
+    assert moved.name.startswith("token.") and moved.name.endswith(".bak.json")
+    assert gmail.archive_token(tok) is None  # nothing saved: nothing to set aside
+
+
+def test_switch_account_only_on_the_search_step():
+    import inspect
+    from fincore.server import app as app_mod
+    src = inspect.getsource(app_mod)
+    assert "choose_account=body.switch_account and body.dry_run" in src
