@@ -18,6 +18,10 @@ import io
 import re
 from dataclasses import dataclass, field
 
+import logging
+
+logging.getLogger("pypdf").setLevel(logging.ERROR)  # "/Perms verify failed" on AES-256 bank PDFs is harmless noise
+
 MIN_TEXT_CHARS = 25  # fewer non-space characters than this on a page = treat as a scan
 _DATE_LED = re.compile(r"^\s*(?:\d{1,4}\s+)?\d{1,2}[/\-. ]\s?(?:\d{1,2}|[A-Za-z]{3,9})[/\-. ]")
 

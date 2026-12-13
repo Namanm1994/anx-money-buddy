@@ -194,3 +194,11 @@ def test_redaction_keeps_merchants_and_purpose_but_hides_people():
     assert "rahul.k@okicici" not in person_upi
     sepa = r.redact("SEPA-Max Mustermann-Miete Juni")
     assert "Mustermann" not in sepa and sepa.endswith("Miete Juni")
+
+
+def test_profile_names_as_plain_string(tmp_path):
+    from fincore.profile import load_profile
+    f = tmp_path / "p.toml"
+    f.write_text('[profile]\nnames = "Asha Verma"\ndob = "1990-01-31"\n', encoding="utf-8")
+    p = load_profile(f)
+    assert p.names == ["Asha Verma"] and "asha3101" in candidate_passwords(p)

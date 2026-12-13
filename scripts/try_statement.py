@@ -28,6 +28,27 @@ from fincore.serialize import statement_from_dict  # noqa: E402
 from fincore.store import Store  # noqa: E402
 
 
+def _all_passwords(profile) -> list[str]:
+    """Every bank's templates from the profile, not just the default ones (the script has no bank hint)."""
+    out: list[str] = []
+    for inst in [None] + list(profile.password_templates):
+        for c in candidate_passwords(profile, inst):
+            if c not in out:
+                out.append(c)
+    return out
+
+
+def _hint(name: str, profile) -> str | None:
+    """Pick the profile's bank whose templates open the file; the gate then tries those first."""
+    return next(iter(profile.password_templates), None) if profile.password_templates else None
+
+
+def _profile_summary(profile) -> str:
+    from fincore.profile import _variables
+    filled = [k for k, v in _variables(profile).items() if v]
+    return f"profile fields present: {', '.join(filled) or 'none'}"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="+")
@@ -41,6 +62,7 @@ def main() -> None:
     profile = load_profile(settings.profile_path)
     print(f"profile: {settings.profile_path} ({'found' if settings.profile_path.exists() else 'missing: encrypted PDFs will fail'})"
           f", OCR mode: {settings.ocr_mode}")
+    print(_profile_summary(profile))
     store = Store()
     sandbox = LocalSubprocessSandbox(ocr_mode=settings.ocr_mode)
     for name in args.files:
@@ -51,7 +73,7 @@ def main() -> None:
         raw = None
         try:
             kind = gate(path.name, data, settings.max_upload_mb * 1024 * 1024)
-            payload = _decrypt_pdf(data, candidate_passwords(profile)) if kind == "pdf" else data
+            payload = _decrypt_pdf(data, _all_passwords(profile)) if kind == "pdf" else data
             if kind == "pdf":
                 doc = pdf_pages(payload)
                 print(f"pages: {len(doc.pages)}, scanned (no text layer): {doc.scanned or 'none'}")
@@ -66,7 +88,8 @@ def main() -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"could not open: {type(exc).__name__}: {exc}")
         # 2) the real upload path into a throwaway store (redacted, categorised)
-        res = ingest_pdf(store, path.name, data, profile, sandbox, settings)
+        res = ingest_pdf(store, path.name, data, profile, sandbox, settings,
+                         institution_hint=_hint(path.name, profile))
         if res.status == "error":
             print(f"RESULT: error: {res.error}")
             continue

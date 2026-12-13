@@ -62,8 +62,11 @@ def load_profile(path: Path) -> Profile:
     dob = p.get("dob")
     if isinstance(dob, str):
         dob = date.fromisoformat(dob)
+    names = p.get("names", [])
+    if isinstance(names, str):  # names = "Full Name" instead of ["Full Name"]: one name, not its letters
+        names = [names]
     return Profile(
-        names=list(p.get("names", [])), dob=dob, pan=str(p.get("pan", "")),
+        names=[str(n) for n in names], dob=dob, pan=str(p.get("pan", "")),
         card_last4=[str(c) for c in p.get("card_last4", [])],
         customer_ids=[str(c) for c in p.get("customer_ids", [])],
         phones=[str(x) for x in p.get("phones", [])], emails=list(p.get("emails", [])),
