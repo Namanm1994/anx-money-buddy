@@ -75,6 +75,7 @@ Contributing: `main` is protected. Work on a branch and open a pull request. Loc
 | `LLM_PROVIDER` | fake | `openai_compat` for OpenRouter / Groq / Cerebras / any OpenAI-compatible API |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | | provider + model are config only |
 | `LLM_PROVIDER=pool`, `LLM_ROUTES`, `LLM_SWITCH_AT` | 0.8 | provider pool (D23); see `.env.example` |
+| `LLM_OPENROUTER_ZDR` | true | OpenRouter calls only use zero-data-retention endpoints that don't collect data; fails closed |
 | `RATE_LIMIT_PER_MINUTE` / `_PER_DAY` | 30 / 2000 | LLM runs per visitor / site-wide |
 | `BASIC_AUTH_USER` / `_PASSWORD` | | protects the hosted demo |
 | `SANDBOX_MODE` | remote | `remote` (Sandcovery) / `local-subprocess` / `off` |

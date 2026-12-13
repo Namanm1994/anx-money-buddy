@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = ""
     llm_timeout_s: float = 30.0
+    # OpenRouter only: route to zero-data-retention endpoints that don't collect prompts. Fails closed: if a
+    # model has no such endpoint the call errors (or the pool moves to the next route); it never retries without.
+    llm_openrouter_zdr: bool = True
 
     # Chat caps (D11)
     chat_max_rounds: int = 3

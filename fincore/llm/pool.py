@@ -117,8 +117,9 @@ def parse_routes(raw: str) -> list[Route]:
 class ProviderPool:
     def __init__(self, routes: list[Route], timeout: float = 30.0, switch_at: float = 0.8,
                  transport: httpx.BaseTransport | None = None, clock: Callable[[], float] = time.time,
-                 state_path: str | os.PathLike | None = None):
+                 state_path: str | os.PathLike | None = None, zdr: bool = True):
         self.routes = routes
+        self.zdr = zdr
         self._db = None
         if state_path is not None:
             self._db = sqlite3.connect(str(state_path), check_same_thread=False)
@@ -143,7 +144,7 @@ class ProviderPool:
     def client_for(self, route: Route) -> OpenAICompatClient:
         if route._client is None:
             route._client = OpenAICompatClient(route.base_url, self._key(route), route.model, self.timeout,
-                                               transport=self._transport)
+                                               transport=self._transport, zdr=self.zdr)
         return route._client
 
     # -- quota ---------------------------------------------------------
@@ -259,6 +260,13 @@ class PooledClient:
             try:
                 resp = client.chat(messages, tools, timeout=timeout)
             except LLMError as exc:
+                if exc.status == 404 and client.extra_body.get("provider", {}).get("zdr"):
+                    # this model has no ZDR endpoint: try the next route (still ZDR), never resend without it
+                    tried.add(route.name)
+                    self.route = None
+                    if len(tried) >= len(self.pool.routes):
+                        raise
+                    continue
                 if exc.status != 429:
                     raise
                 self.pool.on_rate_limited(route, exc.headers)
@@ -277,7 +285,7 @@ _POOL_LOCK = threading.Lock()
 def get_pool(settings: Settings) -> ProviderPool:
     """Process-wide pool so quota state survives across requests."""
     global _POOL, _POOL_KEY
-    key = (settings.llm_routes, settings.llm_timeout_s, settings.llm_switch_at)
+    key = (settings.llm_routes, settings.llm_timeout_s, settings.llm_switch_at, settings.llm_openrouter_zdr)
     with _POOL_LOCK:
         if _POOL is None or _POOL_KEY != key:
             state = None
@@ -285,6 +293,6 @@ def get_pool(settings: Settings) -> ProviderPool:
                 settings.data_dir.mkdir(parents=True, exist_ok=True)
                 state = settings.data_dir / "llm_pool.db"
             _POOL = ProviderPool(parse_routes(settings.llm_routes), settings.llm_timeout_s, settings.llm_switch_at,
-                                 state_path=state)
+                                 state_path=state, zdr=settings.llm_openrouter_zdr)
             _POOL_KEY = key
         return _POOL
