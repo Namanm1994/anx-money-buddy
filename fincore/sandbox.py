@@ -38,7 +38,39 @@ class SandboxParseFailed(ValueError):
         self.code = code
 
 
+class OcrNeeded(Exception):
+    """Some pages are scans; the sandbox sent back the text pages and PNGs of the scanned ones
+    so the host can OCR them with a local vision model (fincore.ocr)."""
+
+    def __init__(self, pages: list[str], images: dict[int, bytes]):
+        super().__init__("ocr needed")
+        self.pages, self.images = pages, images
+
+
+_MAX_OCR_IMAGE = 8 * 1024 * 1024
+
+
+def _ocr_request(req) -> OcrNeeded:
+    """Validate the sandbox's (untrusted) OCR request."""
+    import base64
+    if not isinstance(req, dict) or not isinstance(req.get("pages"), list) or not isinstance(req.get("images"), dict):
+        raise SandboxParseFailed("malformed")
+    pages = [p if isinstance(p, str) else "" for p in req["pages"][:200]]
+    images: dict[int, bytes] = {}
+    for k, v in list(req["images"].items())[:20]:
+        try:
+            i, png = int(k), base64.b64decode(str(v), validate=True)
+        except ValueError as exc:
+            raise SandboxParseFailed("malformed") from exc
+        if not (0 <= i < len(pages)) or not png.startswith(b"\x89PNG") or len(png) > _MAX_OCR_IMAGE:
+            raise SandboxParseFailed("malformed")
+        images[i] = png
+    return OcrNeeded(pages, images)
+
+
 def _unwrap(result: dict) -> dict:
+    if "ocr_needed" in result:
+        raise _ocr_request(result["ocr_needed"])
     if "error" in result:
         raise SandboxParseFailed(str(result["error"]))
     if not isinstance(result.get("statement"), dict):
@@ -48,6 +80,7 @@ def _unwrap(result: dict) -> dict:
 
 class ParseSandbox(ABC):
     name = "base"
+    ocr_mode = "auto"
 
     @abstractmethod
     def parse(self, payload: bytes, kind: str) -> dict:
@@ -206,7 +239,7 @@ class SandcoverySandbox(ParseSandbox):
         return self._req("POST", f"/sandboxes/{sid}/exec", json=body).json()
 
     def parse(self, payload: bytes, kind: str) -> dict:
-        if kind not in ("pdf", "csv", "txt"):
+        if kind not in ("pdf", "csv", "txt", "xml"):
             raise SandboxParseFailed("unsupported")
         with self.batch(), self._lock:
             try:
@@ -215,7 +248,7 @@ class SandcoverySandbox(ParseSandbox):
                 path = f"/workspace/in/{self._n}.{kind}"
                 self._put(sid, path, payload)
                 try:
-                    res = self._exec(sid, f"python3 -m fincore.sandbox_worker {kind} < {path}")
+                    res = self._exec(sid, f"python3 -m fincore.sandbox_worker {kind} 0 {shlex.quote(self.ocr_mode)} < {path}")
                 finally:
                     try:
                         self._req("DELETE", f"/sandboxes/{sid}/files/content", params={"path": path})
@@ -257,13 +290,13 @@ def build_bundle_bytes() -> bytes:
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
     files = ["fincore/__init__.py", "fincore/models.py", "fincore/money.py", "fincore/extract.py",
-             "fincore/serialize.py", "fincore/sandbox_worker.py"]
+             "fincore/serialize.py", "fincore/sandbox_worker.py", "fincore/ocr.py"]
     files += [str(p.relative_to(root)).replace("\\", "/") for p in sorted((root / "fincore/parsers").glob("*.py"))]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for f in files:
             z.write(root / f, f)
-        z.writestr("requirements.txt", "pdfplumber>=0.11\npypdf>=4.0\n")
+        z.writestr("requirements.txt", "pdfplumber>=0.11\npypdf[crypto]>=4.0\nrapidocr-onnxruntime>=1.2,<1.3\n")
     return buf.getvalue()
 
 
@@ -272,9 +305,10 @@ class LocalSubprocessSandbox(ParseSandbox):
     sockets disabled inside the worker, address-space cap on POSIX."""
     name = "local-subprocess"
 
-    def __init__(self, timeout_s: float = 30.0, max_memory_mb: int = 1024):
-        self.timeout_s = timeout_s
+    def __init__(self, timeout_s: float = 120.0, max_memory_mb: int = 2048, ocr_mode: str = "auto"):
+        self.timeout_s = timeout_s  # OCR of scanned pages can take a few seconds a page
         self.max_memory_mb = max_memory_mb
+        self.ocr_mode = ocr_mode
 
     def parse(self, payload: bytes, kind: str) -> dict:
         import os
@@ -284,7 +318,7 @@ class LocalSubprocessSandbox(ParseSandbox):
                "PYTHONIOENCODING": "utf-8"}
         code = f"import sys; sys.path.insert(0, {root!r}); from fincore.sandbox_worker import main; main()"
         try:
-            proc = subprocess.run([sys.executable, "-I", "-c", code, kind, str(self.max_memory_mb)], input=payload, capture_output=True,
+            proc = subprocess.run([sys.executable, "-I", "-c", code, kind, str(self.max_memory_mb), self.ocr_mode], input=payload, capture_output=True,
                                   timeout=self.timeout_s, env=env, cwd=root)
         except subprocess.TimeoutExpired as exc:
             raise SandboxParseFailed("timeout") from exc
@@ -301,15 +335,20 @@ class InProcessSandbox(ParseSandbox):
     """SANDBOX_MODE=off: no isolation, development only."""
     name = "off"
 
+    def __init__(self, ocr_mode: str = "auto"):
+        self.ocr_mode = ocr_mode
+
     def parse(self, payload: bytes, kind: str) -> dict:
         from fincore.sandbox_worker import parse_payload
-        return _unwrap(json.loads(json.dumps(parse_payload(payload, kind))))
+        return _unwrap(json.loads(json.dumps(parse_payload(payload, kind, self.ocr_mode))))
 
 
 def make_sandbox(settings: Settings) -> ParseSandbox:
     if settings.sandbox_mode == "local-subprocess":
-        return LocalSubprocessSandbox()
+        return LocalSubprocessSandbox(ocr_mode=settings.ocr_mode)
     if settings.sandbox_mode == "off":
-        return InProcessSandbox()
-    return SandcoverySandbox(settings.sandcovery_api_key, settings.sandcovery_base_url, settings.sandcovery_template_id,
-                             settings.sandcovery_slug, settings.sandcovery_ttl_s)
+        return InProcessSandbox(ocr_mode=settings.ocr_mode)
+    box = SandcoverySandbox(settings.sandcovery_api_key, settings.sandcovery_base_url, settings.sandcovery_template_id,
+                            settings.sandcovery_slug, settings.sandcovery_ttl_s)
+    box.ocr_mode = settings.ocr_mode
+    return box

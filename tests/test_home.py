@@ -49,7 +49,7 @@ def test_subscriptions_exclude_rent_and_flag_price_rises(sample_store):
 
 
 def test_empty_store():
-    assert home_summary(Store(), FactSheet(), TODAY) == {"empty": True}
+    assert home_summary(Store(), FactSheet(), TODAY)["empty"] is True
 
 
 def test_checkup_is_app_only_tool(settings, sample_store):

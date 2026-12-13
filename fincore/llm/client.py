@@ -43,11 +43,23 @@ class LLMClient(Protocol):
     def chat(self, messages: list[dict], tools: list[dict] | None = None, timeout: float | None = None) -> LLMResponse: ...
 
 
+def is_openrouter(base_url: str) -> bool:
+    return (httpx.URL(base_url).host or "").endswith("openrouter.ai")
+
+
+def privacy_body(base_url: str, zdr: bool) -> dict[str, Any]:
+    """Extra request fields that keep prompts private. OpenRouter: only zero-data-retention endpoints
+    that don't collect data. Other providers have no such field, so nothing is added."""
+    if zdr and is_openrouter(base_url):
+        return {"provider": {"zdr": True, "data_collection": "deny"}}
+    return {}
+
+
 class OpenAICompatClient:
     """Works with OpenRouter, Groq, Cerebras, OpenAI, vLLM, Ollama's /v1 ... (P4 parked)."""
 
     def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 30.0,
-                 transport: httpx.BaseTransport | None = None):
+                 transport: httpx.BaseTransport | None = None, zdr: bool = True):
         if not model:
             raise LLMError("LLM_MODEL is not set")
         self.base_url = base_url.rstrip("/")
@@ -58,9 +70,10 @@ class OpenAICompatClient:
             headers["Authorization"] = f"Bearer {api_key}"
         self._http = httpx.Client(headers=headers, transport=transport)
         self.last_headers: dict[str, str] = {}
+        self.extra_body = privacy_body(self.base_url, zdr)
 
     def chat(self, messages: list[dict], tools: list[dict] | None = None, timeout: float | None = None) -> LLMResponse:
-        body: dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0}
+        body: dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0, **self.extra_body}
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"
@@ -69,6 +82,9 @@ class OpenAICompatClient:
         except httpx.HTTPError as exc:
             raise LLMError(f"LLM request failed: {type(exc).__name__}") from exc
         self.last_headers = {k.lower(): v for k, v in r.headers.items()}
+        if r.status_code == 404 and self.extra_body.get("provider", {}).get("zdr"):
+            raise LLMError(f"OpenRouter has no zero-data-retention endpoint for {self.model} (or the model id is wrong); "
+                           "pick a ZDR model. The request was not retried without ZDR.", status=404, headers=self.last_headers)
         if r.status_code >= 400:
             raise LLMError(f"LLM provider returned HTTP {r.status_code}", status=r.status_code,
                            headers=self.last_headers)
@@ -159,4 +175,5 @@ def make_client(settings: Settings) -> LLMClient:
     if settings.llm_provider == "pool":
         from fincore.llm.pool import PooledClient, get_pool
         return PooledClient(get_pool(settings))
-    return OpenAICompatClient(settings.llm_base_url, settings.llm_api_key, settings.llm_model, settings.llm_timeout_s)
+    return OpenAICompatClient(settings.llm_base_url, settings.llm_api_key, settings.llm_model, settings.llm_timeout_s,
+                              zdr=settings.llm_openrouter_zdr)

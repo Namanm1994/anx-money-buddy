@@ -122,7 +122,8 @@ def build_opportunities(ctx: Ctx, data: dict) -> list[dict]:
 
 def collect(store: Store, facts: FactSheet | None = None) -> tuple[FactSheet, dict]:
     facts = facts if facts is not None else FactSheet()
-    ctx = Ctx(store, facts)
+    ctx = Ctx(store, facts)  # narrows to one currency
+    store = ctx.store
     months, complete = coverage_months(store)
     data: dict = {"coverage": list_data_coverage(ctx), "cash_flow": get_cash_flow(ctx, "all"),
                   "spend_all": get_spend_summary(ctx, "all"), "subscriptions": find_subscriptions(ctx)}

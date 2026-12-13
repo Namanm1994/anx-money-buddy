@@ -16,8 +16,8 @@ from typing import Any, Callable
 from fincore.categorize import missing_card_warnings
 from fincore.facts import FactSheet, month_display
 from fincore.models import AccountKind, Direction, Transaction, TxnKind
-from fincore.money import ZERO, largest_remainder_pcts, pct, q2
-from fincore.store import Store
+from fincore.money import ZERO, currency_symbol, largest_remainder_pcts, pct, q2
+from fincore.store import CurrencyView, Store
 
 TXN_CAP = 50
 RECURRING_CATEGORIES = {"Subscriptions", "Utilities", "Rent", "EMI & Loans", "Insurance", "Health", "Education"}
@@ -30,11 +30,36 @@ OVERLAP_GROUPS = {
 # ---------------------------------------------------------------- helpers
 @dataclass
 class Ctx:
-    store: Store
+    """Analytics context. The store is always narrowed to ONE currency (Store.in_currency), so no tool
+    ever adds amounts in different currencies; facts are formatted in that currency."""
+    store: Store | CurrencyView
     facts: FactSheet
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.store, CurrencyView):
+            self.store = self.store.in_currency()
+        self.facts.currency = self.store.currency
+
+    @property
+    def currency(self) -> str:
+        return self.store.currency
 
     def txns(self) -> list[Transaction]:
         return self.store.transactions()
+
+
+def currency_meta(view: CurrencyView) -> dict:
+    """What a result's amounts are in, and a plain note when other currencies exist but are not included."""
+    out: dict = {"currency": {"code": view.currency, "symbol": currency_symbol(view.currency).strip()},
+                 "currencies": view.currencies() or [view.currency]}
+    others = view.other_currencies()
+    if others:
+        accts = view.account_currencies()
+        other_accts = sorted(a for a, c in accts.items() if c in others)
+        out["currency_note"] = (f"These totals cover your {view.currency} accounts only. Your "
+                                f"{', '.join(others)} accounts ({', '.join(other_accts)}) are kept separate: "
+                                "amounts in different currencies are never added together.")
+    return out
 
 
 def _month_of(d: date) -> str:
@@ -584,9 +609,15 @@ def run_tool(name: str, store: Store, facts: FactSheet, args: dict | None = None
     spec = TOOLS.get(name)
     if spec is None:
         raise KeyError(f"unknown tool {name}")
+    args = dict(args or {})
+    currency = str(args.pop("currency", "") or "").upper() or None
     allowed = set(spec.parameters.get("properties", {}))
-    clean = {k: v for k, v in (args or {}).items() if k in allowed and v is not None}
-    return spec.fn(Ctx(store, facts), **clean)
+    clean = {k: v for k, v in args.items() if k in allowed and v is not None}
+    ctx = Ctx(store.in_currency(currency), facts)
+    out = spec.fn(ctx, **clean)
+    if isinstance(out, dict):
+        out.update(currency_meta(ctx.store))
+    return out
 
 
 def openai_tool_schemas(names: list[str] | None = None) -> list[dict]:

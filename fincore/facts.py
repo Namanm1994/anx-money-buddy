@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from fincore.money import format_inr, format_pct
+from fincore.money import format_money, format_pct
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,7 @@ def month_display(ym: str) -> str:
 class FactSheet:
     def __init__(self, prefix: str = "f"):
         self.prefix = prefix
+        self.currency = "INR"  # set per tool call / dashboard from the accounts in scope (Store.in_currency)
         self.facts: dict[str, Fact] = {}
         self.months: set[str] = set()  # YYYY-MM periods returned this turn (date check, D12)
         self._n = 0
@@ -44,7 +45,7 @@ class FactSheet:
         return {"id": fid, "value": value, "display": display}
 
     def money(self, v: Decimal, label: str) -> dict:
-        return self._add(str(v), format_inr(v), label, "money")
+        return self._add(str(v), format_money(v, self.currency), label, "money")
 
     def percent(self, v: Decimal, label: str) -> dict:
         return self._add(str(v), format_pct(v), label, "percent")

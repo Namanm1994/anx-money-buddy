@@ -57,6 +57,22 @@ async function req<T>(method: string, url: string, body?: unknown, form?: FormDa
   return res.json() as Promise<T>
 }
 
+/* Currency: every account keeps its own currency. The dashboard shows one currency at a time
+   (the server picks the one with most transactions unless asked) and never adds currencies together. */
+let activeCurrency: string | null = null
+let currencySymbol = '₹'
+export const setActiveCurrency = (code: string | null) => { activeCurrency = code }
+export const getActiveCurrency = () => activeCurrency
+export const setCurrencySymbol = (symbol: string | undefined) => { if (symbol) currencySymbol = symbol }
+const curQ = () => (activeCurrency ? `&currency=${encodeURIComponent(activeCurrency)}` : '')
+
+/** Axis labels: lakh for rupees, k/M elsewhere. Exact amounts always come from fact.display. */
+export const compactMoney = (v: number) => {
+  const s = currencySymbol, a = Math.abs(v)
+  if (s === '₹') return a >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : a >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`
+  return a >= 1000000 ? `${s}${(v / 1000000).toFixed(1)}M` : a >= 1000 ? `${s}${(v / 1000).toFixed(0)}k` : `${s}${v}`
+}
+
 export const api = {
   meta: () => req<Meta>('GET', '/api/meta'),
   sample: () => req<{ results: IngestResult[] }>('POST', '/api/sample'),
@@ -68,9 +84,10 @@ export const api = {
   deleteData: () => req<{ deleted: boolean }>('DELETE', '/api/data'),
   statements: () => req<{ statements: Record<string, string | number | boolean | null>[] }>('GET', '/api/statements'),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  tool: <T = any>(name: string, args: Record<string, unknown> = {}) => req<T>('POST', `/api/tools/${name}`, args),
-  home: <T = any>() => req<T>('GET', '/api/dashboard/home'),
-  categoryPie: <T = any>(period: string) => req<T>('GET', `/api/dashboard/category_pie?period=${encodeURIComponent(period)}&top=6`),
+  tool: <T = any>(name: string, args: Record<string, unknown> = {}) =>
+    req<T>('POST', `/api/tools/${name}`, activeCurrency ? { ...args, currency: activeCurrency } : args),
+  home: <T = any>() => req<T>('GET', `/api/dashboard/home?${curQ().slice(1)}`),
+  categoryPie: <T = any>(period: string) => req<T>('GET', `/api/dashboard/category_pie?period=${encodeURIComponent(period)}&top=6${curQ()}`),
   report: () => req<ReportResult>('POST', '/api/report'),
   chat: (message: string) => req<ChatResult>('POST', '/api/chat', { message }),
   overview: () => req<ChatResult>('POST', '/api/overview'),

@@ -20,7 +20,9 @@ from fincore.tools import run_tool
 
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 
-INSTRUCTIONS = """Personal-finance analysis over the user's own bank and card statements (amounts in INR).
+INSTRUCTIONS = """Personal-finance analysis over the user's own bank and card statements. Each account keeps its own
+currency (INR for Indian banks, EUR for European ones); every result says which currency its totals are in and
+never adds different currencies together. If a result has a currency_note, tell the user what it says.
 Call list_data_coverage first to see which accounts and months exist. Every number in a result is a
 fact {id, value, display}: quote the display string exactly and never recompute numbers yourself.
 Descriptions are redacted ([PERSON_1], [UPI_2], [REF]). All tools are read-only."""

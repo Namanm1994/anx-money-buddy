@@ -54,9 +54,11 @@ def reconcile(stmt: Statement) -> None:
         stmt.warnings.append(f"Statement does not reconcile (gap {gap}); included in totals as unverified data.")
 
 
-def redactor_for(store: Store, profile: Profile) -> Redactor:
-    extra = {"PAN": [profile.pan] if profile.pan else [], "PHONE": profile.phones, "EMAIL": profile.emails}
-    return Redactor(store.token_map, own_names=profile.names, extra_values=extra)
+def redactor_for(store: Store, profile: Profile, extra_names: list[str] | None = None) -> Redactor:
+    names = list(profile.names) + [n for n in (extra_names or []) if n not in profile.names]
+    extra = {"PAN": [profile.pan] if profile.pan else [], "PHONE": profile.phones, "EMAIL": profile.emails,
+             "ACCT": profile.customer_ids}
+    return Redactor(store.token_map, own_names=names, extra_values=extra)
 
 
 def ingest_statement(store: Store, stmt: Statement, profile: Profile) -> IngestResult:
@@ -74,8 +76,11 @@ def ingest_statement(store: Store, stmt: Statement, profile: Profile) -> IngestR
         if not t.id:  # parsers assign ids; never let empty ids collapse rows
             t.assign_id(i)
     reconcile(stmt)
+    if stmt.currency != "INR":
+        stmt.warnings.append(f"Amounts are in {stmt.currency}. Totals are kept per currency and never "
+                             "added to accounts in other currencies.")
     categorize_all(stmt.transactions)  # on RAW descriptions (F8)
-    redactor = redactor_for(store, profile)
+    redactor = redactor_for(store, profile, stmt.holder_names)  # header names: masked even with no profile
     filtered = 0
     for t in stmt.transactions:
         t.description, hit = neutralise(redactor.redact(t.description))  # indirect prompt injection

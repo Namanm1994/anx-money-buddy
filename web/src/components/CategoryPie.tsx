@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Sector, Tooltip, XAxis, YAxis } from 'recharts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Fact } from '@/lib/api'
-import { num } from '@/lib/api'
+import { compactMoney, num } from '@/lib/api'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type PieSlice = { category: string; amount: Fact; share: Fact; members: string[] }
@@ -43,7 +43,7 @@ function sliceShape(explodedIndex: number) {
 
 /** Spending by category as a pie (Naman, Dec 12): top 6 + Other, exact shares from the server
  * (sum to 100%), the selected (or largest) slice pulled out, legend with ₹ amounts. Click = transactions. */
-const compact = (v: number) => (Math.abs(v) >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : Math.abs(v) >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`)
+const compact = compactMoney
 
 /** Pie / bar radio toggle (Naman, Dec 12: keep the pie, allow switching to bars). */
 function ViewToggle({ value, onChange }: { value: 'pie' | 'bar'; onChange: (v: 'pie' | 'bar') => void }) {
