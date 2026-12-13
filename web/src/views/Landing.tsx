@@ -8,6 +8,8 @@ import { GmailConnect } from './GmailConnect'
 import { AskBox } from './Chat'
 import { PrivacySteps } from '@/components/PrivacySteps'
 
+const GMAIL_HOSTED_NOTE = 'Gmail Connect is available only when you run the app locally, not in the hosted version.'
+
 export function Landing({ meta, onLoaded, queued, onQueue }: {
   meta: Meta; onLoaded: () => void; queued: string | null; onQueue: (q: string | null) => void
 }) {
@@ -29,7 +31,15 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
 
   const sample = <Button size="lg" variant={hosted ? 'default' : 'outline'} disabled={!!busy} onClick={() => run('sample', api.sample)}><Sparkles className="size-4" /> Try with sample data</Button>
   const upload = <Button size="lg" variant={hosted ? 'outline' : 'default'} disabled={!!busy} onClick={() => fileRef.current?.click()}><FileUp className="size-4" /> Upload statements</Button>
-  const mail = <Button size="lg" variant="outline" disabled={!meta.features.gmail || !!busy} onClick={() => setGmail(true)} title={meta.features.gmail ? '' : 'Available when running locally'}><Mail className="size-4" /> Connect Gmail</Button>
+  const mail = meta.features.gmail
+    ? <Button size="lg" variant="outline" disabled={!!busy} onClick={() => setGmail(true)}><Mail className="size-4" /> Connect Gmail</Button>
+    : <Button size="lg" variant="outline" disabled title={GMAIL_HOSTED_NOTE} className="h-auto py-1.5">
+        <Mail className="size-4" />
+        <span className="flex flex-col items-start leading-tight">
+          <span>Connect Gmail</span>
+          <span className="text-[11px] font-normal text-muted-foreground">Local version only</span>
+        </span>
+      </Button>
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-16">
@@ -54,7 +64,6 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
             </div>
           : <AskBox onAsk={onQueue} placeholder="e.g. Where am I leaking money?" />}
       </div>
-      {!meta.features.gmail && <p className="mt-2 text-xs text-muted-foreground">Connect Gmail is available when running locally.</p>}
       <p className="mt-3 text-xs text-muted-foreground">{meta.upload_notice}</p>
       {busy && <p className="mt-4 text-sm text-muted-foreground">Working…</p>}
       {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
