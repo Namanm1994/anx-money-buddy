@@ -6,6 +6,7 @@ import { api, type IngestResult, type Meta } from '@/lib/api'
 import { IngestResults } from './Statements'
 import { GmailConnect } from './GmailConnect'
 import { AskBox } from './Chat'
+import { BrandMark } from '@/components/BrandMark'
 
 export function Landing({ meta, onLoaded, queued, onQueue }: {
   meta: Meta; onLoaded: () => void; queued: string | null; onQueue: (q: string | null) => void
@@ -32,7 +33,7 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-16">
-      <h1 className="text-4xl font-bold tracking-tight">{meta.app_name}</h1>
+      <h1 className="flex items-center gap-3 text-4xl font-bold tracking-tight"><BrandMark className="size-11" />{meta.app_name}</h1>
       <p className="mt-4 text-lg text-muted-foreground">
         Drop in your bank and card statements. Get exact numbers on where your money goes, which subscriptions overlap,
         and how much more you could save and invest, with the AI never seeing your personal details or doing the math.
