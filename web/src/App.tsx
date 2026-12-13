@@ -9,6 +9,7 @@ import { Landing } from '@/views/Landing'
 import { Home } from '@/views/Home'
 import { Details } from '@/views/Details'
 import { Report } from '@/views/Report'
+import { BrandMark } from '@/components/BrandMark'
 import { AskBox, ChatTurns, useChat } from '@/views/Chat'
 
 export default function App() {
@@ -54,7 +55,7 @@ export default function App() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-6">
       <header className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-bold">{meta.app_name}</h1>
+        <h1 className="flex items-center gap-2 text-xl font-bold"><BrandMark />{meta.app_name}</h1>
         {meta.session.data === 'sample' && <Badge variant="warning">sample data</Badge>}
         <Badge variant="muted">model: {meta.llm.model}</Badge>
         <div className="ml-auto flex gap-2">
