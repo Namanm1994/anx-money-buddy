@@ -129,3 +129,58 @@ def test_supported_list_counts_and_flags():
     banks = {b["bank"]: b for b in supported_banks()}
     assert len([b for b in banks if b != "Any SEPA bank"]) == 13
     assert banks["Deutsche Bank"]["verified"] and not banks["Monzo"]["verified"]
+
+
+AXIS_CARD = """Axis Bank Neo Credit Card
+Test User
+PAYMENT SUMMARY
+Total Payment Due Minimum Payment Due Statement Period Payment Due Date Statement Generation Date
+1,449.00 Dr 100.00 Dr 12/06/2026 - 10/07/2026 30/07/2026 10/07/2026
+Credit Card Number Credit Limit Available Credit Limit Available Cash Limit
+418688******0326 225,000.00 223,551.00 90,000.00
+Account Summary
+DATE TRANSACTION DETAILS MERCHANT CATEGORY AMOUNT (Rs.)
+14/06/2026 ZOMATO,GURGAON RESTAURANTS 450.00 Dr
+20/06/2026 BBPS PAYMENT RECEIVED - BD016168 1,000.00 Cr
+08/07/2026 BLINKIT,GURGAON DEPT STORES 999.00 Dr
+Your cheque should be payable to Axis Bank Card No.418688******0326. Please write your NAME on the reverse.
+**** End of Statement ****
+Interest on Rs. 25,000 @ 3.75% p.m. from 12th June to 11th July 117.99
+"""
+
+HDFC_CARD_2026 = """Tata Neu HDFC Bank Credit Card Statement
+Credit Card No. 402377XXXXXX1128
+Statement Date 01 Dec, 2026
+Billing Period 02 Nov, 2026 - 01 Dec, 2026
+PREVIOUS STATEMENT DUES PAYMENTS/CREDITS PURCHASES/DEBIT FINANCE CHARGES TOTAL AMOUNT DUE
+_ C1,100.00
+C1,000.00 C1,000.00 + C1,100.00 + C0.00 =
+TOTAL CREDIT LIMIT
+(Including Cash) AVAILABLE CREDIT LIMIT AVAILABLE CASH LIMIT MINIMUM DUE DUE DATE
+C200.00 21 Dec, 2026
+C3,17,000 C2,69,276 C1,26,800
+Domestic Transactions
+DATE & TIME TRANSACTION DESCRIPTION REWARDS AMOUNT PI
+05/11/2026| 10:00 SWIGGY BANGALORE + 10 C 450.00 l
+10/11/2026| 11:00 NETBANKING TRANSFER (Ref# 000000123456) + C 1,000.00 l
+20/11/2026| 12:00 AMAZON PAY INDIA + 6 C 650.00 l
+"""
+
+
+def test_axis_card_summary_row_and_footer():
+    st = parse_text(AXIS_CARD, "f1")
+    assert st.institution == "Axis Bank" and st.account_kind.value == "card"
+    assert [str(t.amount) for t in st.transactions] == ["450.00", "1000.00", "999.00"]
+    assert st.closing_balance == Decimal("1449.00") and st.min_due == Decimal("100.00")
+    assert st.due_date == date(2026, 7, 30) and (st.period_start, st.period_end) == (date(2026, 6, 12), date(2026, 7, 10))
+    assert st.transactions[-1].description == "BLINKIT,GURGAON DEPT STORES"
+
+
+def test_hdfc_card_2026_layout():
+    st = parse_text(HDFC_CARD_2026, "f1")
+    assert st.format_id == "hdfc_card"
+    assert [(str(t.amount), t.direction.value) for t in st.transactions] == [
+        ("450.00", "debit"), ("1000.00", "credit"), ("650.00", "debit")]
+    assert st.opening_balance == Decimal("1000.00") and st.closing_balance == Decimal("1100.00")
+    assert st.min_due == Decimal("200.00") and st.due_date == date(2026, 12, 21)
+    assert st.credit_limit == Decimal("317000")
