@@ -93,14 +93,26 @@ def deny_network() -> None:
     socket.getaddrinfo = _blocked  # type: ignore[assignment]
 
 
-def limit_memory(max_mb: int) -> None:
-    """POSIX only (the Docker image): cap the address space of the parser process."""
+def limit_memory(max_mb: int) -> bool:
+    """Cap the address space of the parser process where the OS allows it (Linux: the Docker image).
+
+    Returns True when the cap is in place. Never raises: a platform that refuses the cap still gets the
+    timeout and the network block. macOS refuses RLIMIT_AS below the process's existing virtual size
+    ("ValueError: current limit exceeds maximum limit"), which crashed every local parse on Macs, so
+    the cap is skipped there. Windows has no `resource` module.
+    """
+    if sys.platform == "darwin":
+        return False
     try:
         import resource
     except ImportError:  # Windows dev machines: timeout still applies
-        return
+        return False
     limit = max_mb * 1024 * 1024
-    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+    except (ValueError, OSError):  # hard limit lower than ours, or a kernel that refuses it
+        return False
+    return True
 
 
 def main() -> None:
