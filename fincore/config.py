@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     # Parsing sandbox (D20/D22): remote = Sandcovery, local-subprocess = isolated local Python process
     # (approved fallback), off = parse in-process (no isolation; dev only).
     sandbox_mode: Literal["remote", "local-subprocess", "off"] = "local-subprocess"  # D22 tripwire, Dec 12
+    sandbox_fallback: Literal["none", "local-subprocess"] = "none"  # remote only: used if Sandcovery is unavailable
     sandcovery_api_key: str = ""
     sandcovery_base_url: str = "https://www.sandcovery.com/api/v1"
     sandcovery_template_id: str = ""          # worker image template (tpl_...); unset = bootstrap from slug

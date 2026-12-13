@@ -4,7 +4,7 @@ export type Meta = {
   app_name: string
   mode: 'local' | 'hosted'
   llm: { provider: string; model: string }
-  features: { gmail: boolean; uploads: boolean; sandbox: string }
+  features: { gmail: boolean; uploads: boolean; sandbox: string; sandbox_fallback?: string }
   limits: Record<string, number>
   session: { data: string; statements: number }
   disclaimer: string

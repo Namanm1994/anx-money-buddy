@@ -6,7 +6,7 @@ import type { Meta } from '@/lib/api'
 export function PrivacySteps({ meta }: { meta: Meta }) {
   const sandbox = meta.features.sandbox
   const parse = sandbox === 'remote'
-    ? { t: 'Parsed in a Sandcovery sandbox', d: 'A fresh, isolated sandbox reads the PDF and returns only the transaction rows, then it is destroyed. No AI or vision model ever sees your PDF.' }
+    ? { t: 'Parsed in a Sandcovery sandbox', d: 'A fresh, isolated sandbox reads the PDF and returns only the transaction rows, then it is destroyed.' + (meta.features.sandbox_fallback === 'local-subprocess' ? ' If it is unavailable, a locked-down process on our server with no network is used instead.' : '') + ' No AI or vision model ever sees your PDF.' }
     : sandbox === 'local-subprocess'
       ? { t: 'Parsed in an isolated process', d: 'A locked-down parser process on our server, with no network access and no keys, reads the PDF and returns only the transaction rows. No AI or vision model ever sees your PDF.' }
       : { t: 'Parsed by plain code', d: 'Our own parser code reads the transaction table. No AI or vision model ever sees your PDF.' }

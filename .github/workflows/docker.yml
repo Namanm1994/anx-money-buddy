@@ -90,11 +90,12 @@ jobs:
           BASIC_AUTH_PASSWORD: ${{ secrets.BASIC_AUTH_PASSWORD }}
           SANDCOVERY_API_KEY: ${{ secrets.SANDCOVERY_API_KEY }}
           SANDCOVERY_BASE_URL: ${{ secrets.SANDCOVERY_BASE_URL }}
+          SANDCOVERY_TEMPLATE_ID: ${{ secrets.SANDCOVERY_TEMPLATE_ID }}
           TRUSTED_PROXIES: ${{ vars.TRUSTED_PROXIES }}
         run: |
           set -euo pipefail
           image="ghcr.io/namanm1994/anx-money-buddy:sha-${GITHUB_SHA::7}"
-          args=(-e DEPLOY_MODE=hosted -e LLM_PROVIDER=pool -e SANDBOX_MODE=local-subprocess)
+          args=(-e DEPLOY_MODE=hosted -e LLM_PROVIDER=pool -e SANDBOX_MODE=remote -e SANDBOX_FALLBACK=local-subprocess)
           # Values stay in the environment; -e NAME passes them through without printing them.
           for name in LLM_ROUTES OPENROUTER_API_KEY GROQ_API_KEY CEREBRAS_API_KEY \
                       BASIC_AUTH_USER BASIC_AUTH_PASSWORD SANDCOVERY_API_KEY SANDCOVERY_BASE_URL TRUSTED_PROXIES; do

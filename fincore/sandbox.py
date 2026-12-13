@@ -343,6 +343,32 @@ class InProcessSandbox(ParseSandbox):
         return _unwrap(json.loads(json.dumps(parse_payload(payload, kind, self.ocr_mode))))
 
 
+class FallbackSandbox(ParseSandbox):
+    """Sandcovery first; if it is unreachable or will not start (SandboxUnavailable), parse in the
+    isolated local subprocess instead. Parse errors in Sandcovery are NOT retried locally.
+    Opt-in with SANDBOX_FALLBACK=local-subprocess; the landing page says so when it is on."""
+
+    def __init__(self, primary: ParseSandbox, backup: ParseSandbox):
+        self.primary, self.backup = primary, backup
+        self.name = primary.name
+        self.fell_back = False
+
+    def parse(self, payload: bytes, kind: str) -> dict:
+        if not self.fell_back:
+            try:
+                return self.primary.parse(payload, kind)
+            except SandboxUnavailable as exc:
+                log.warning("sandbox: %s unavailable (%s); using %s", self.primary.name, exc, self.backup.name)
+                self.fell_back = True
+        return self.backup.parse(payload, kind)
+
+    def leftover_files(self) -> list[str] | None:
+        return self.primary.leftover_files()
+
+    def batch(self):
+        return self.primary.batch()
+
+
 def make_sandbox(settings: Settings) -> ParseSandbox:
     if settings.sandbox_mode == "local-subprocess":
         return LocalSubprocessSandbox(ocr_mode=settings.ocr_mode)
@@ -351,4 +377,6 @@ def make_sandbox(settings: Settings) -> ParseSandbox:
     box = SandcoverySandbox(settings.sandcovery_api_key, settings.sandcovery_base_url, settings.sandcovery_template_id,
                             settings.sandcovery_slug, settings.sandcovery_ttl_s)
     box.ocr_mode = settings.ocr_mode
+    if settings.sandbox_fallback == "local-subprocess":
+        return FallbackSandbox(box, LocalSubprocessSandbox(ocr_mode=settings.ocr_mode))
     return box
