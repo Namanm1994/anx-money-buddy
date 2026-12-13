@@ -75,7 +75,9 @@ Contributing: `main` is protected. Work on a branch and open a pull request. Loc
 | `LLM_PROVIDER` | fake | `openai_compat` for OpenRouter / Groq / Cerebras / any OpenAI-compatible API |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | | provider + model are config only |
 | `LLM_PROVIDER=pool`, `LLM_ROUTES`, `LLM_SWITCH_AT` | 0.8 | provider pool (D23); see `.env.example` |
-| `RATE_LIMIT_PER_MINUTE` / `_PER_DAY` | 30 / 2000 | LLM runs per visitor / site-wide |
+| `RATE_LIMIT_PER_MINUTE` / `_PER_DAY` | 30 / 2000 | LLM runs per session cookie per minute / site-wide per day |
+| `RATE_LIMIT_PER_IP_MINUTE` / `_PER_IP_DAY` | 60 / 300 | LLM runs per client IP (stops clients that drop the cookie) |
+| `TRUSTED_PROXIES` | 127.0.0.1,::1 | proxies whose `X-Forwarded-For` is believed; set to the host proxy's IPs when deployed |
 | `BASIC_AUTH_USER` / `_PASSWORD` | | protects the hosted demo |
 | `SANDBOX_MODE` | remote | `remote` (Sandcovery) / `local-subprocess` / `off` |
 | `MCP_HTTP` | on locally, off hosted | remote MCP at `/mcp` is parked for hosted (R-A3) |

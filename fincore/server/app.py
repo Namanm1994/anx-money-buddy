@@ -26,7 +26,7 @@ from fincore.sample_data import SAMPLE_PROFILE, load_sample
 from fincore.ingest_gate import ingest_pdf
 from fincore.sandbox import make_sandbox
 from fincore.server.mcp_server import build_mcp
-from fincore.server.ratelimit import RateLimited, RateLimiter
+from fincore.server.ratelimit import RateLimited, RateLimiter, client_ip, is_trusted, parse_networks
 from fincore.server.sessions import Session, SessionManager
 from fincore.tools import TOOLS, run_tool
 
@@ -62,7 +62,9 @@ def _model_label(settings: Settings) -> str:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     sessions = SessionManager(settings)
-    limiter = RateLimiter(settings.rate_limit_per_minute, settings.rate_limit_per_day)
+    limiter = RateLimiter(settings.rate_limit_per_minute, settings.rate_limit_per_day,
+                          settings.rate_limit_per_ip_minute, settings.rate_limit_per_ip_day)
+    trusted = parse_networks(settings.trusted_proxies)
     mcp_app = build_mcp(settings, sessions.mcp_session).http_app(path="/") if settings.mcp_http_enabled else None
 
     @asynccontextmanager
@@ -95,10 +97,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def session(request: Request) -> Session:
         return sessions.get(getattr(request.state, "sid", None))
 
+    def charge(request: Request) -> None:
+        """Count one LLM run against the session, the client IP and the site (raises RateLimited)."""
+        ip = client_ip(request.client.host if request.client else None, request.headers.get("x-forwarded-for"), trusted)
+        if is_trusted(ip, trusted):  # behind a proxy that sent no X-Forwarded-For: the IP says nothing about the
+            ip = None                # visitor, and one shared bucket would throttle everyone, so session-only
+        limiter.check(getattr(request.state, "sid", None), ip)
+
     def llm_budget(request: Request) -> None:
-        visitor = getattr(request.state, "sid", None) or (request.client.host if request.client else "anon")
         try:
-            limiter.check(visitor)
+            charge(request)
         except RateLimited as exc:
             raise HTTPException(429, str(exc), headers={"Retry-After": str(exc.retry_after)}) from exc
 
@@ -108,11 +116,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def categorize_after_ingest(request: Request, s: Session) -> dict | None:
         """D6 fallback after every ingest: unique unknown merchants -> one guarded LLM call. Best effort;
         counts against the hosted LLM budget and is skipped silently when the budget is spent."""
-        visitor = getattr(request.state, "sid", None) or (request.client.host if request.client else "anon")
-
         def client() -> Any:
             try:
-                limiter.check(visitor)
+                charge(request)
             except RateLimited as exc:
                 raise LLMError("LLM budget spent") from exc
             return make_client(settings)
