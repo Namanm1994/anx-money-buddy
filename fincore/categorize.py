@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from datetime import timedelta
 
-from fincore.models import AccountKind, Direction, Transaction, TxnKind
+from fincore.models import CATEGORIES, AccountKind, Direction, Transaction, TxnKind
 
 
 @dataclass(frozen=True)
@@ -209,7 +209,82 @@ CARD_REPAYMENT_TAGS = ("PAYMENT RECEIVED", "THANK YOU", "PAYMENT - THANK", "BBPS
 INCOME_TAGS = ("SALARY", "SAL CREDIT", "INTEREST CREDIT", "INT.PD", "INT PD", "DIVIDEND", "CASHBACK", "REWARD")
 REFUND_TAGS = ("REFUND",)
 REVERSAL_TAGS = ("REVERSAL", "REV-", "REVERSED")
-INVEST_TAGS = ("MUTUAL FUND", "SIP ", " SIP", "NACH-MF", "ZERODHA", "GROWW", "KUVERA", "COIN BY")
+INVEST_TAGS = ("MUTUAL FUND", "SIP ", " SIP", "NACH-MF")
+
+# Brokers, investment apps, clearing corporations, mutual-fund registrars and government schemes
+# (added 2026-12-13). Money paid to them is saved, not spent; money back from them is your own money
+# returning, not income (dividends are still income: INCOME_TAGS is checked first). Their names are
+# public company names, so redaction never turns them into [PERSON_n]. (key, label); longest key wins.
+INVEST_PLATFORMS: list[tuple[str, str]] = [
+    ("UPSTOX", "Upstox"), ("RKSV", "Upstox"), ("ZERODHA", "Zerodha"), ("COIN BY", "Zerodha Coin"),
+    ("GROWW", "Groww"), ("NEXTBILLION", "Groww"), ("ANGEL ONE", "Angel One"), ("ANGELONE", "Angel One"),
+    ("ANGEL BROKING", "Angel One"), ("5PAISA", "5paisa"), ("PAYTM MONEY", "Paytm Money"),
+    ("ICICI SECURITIES", "ICICI Direct"), ("ICICIDIRECT", "ICICI Direct"), ("ICICI DIRECT", "ICICI Direct"),
+    ("HDFC SECURITIES", "HDFC Securities"), ("HDFCSEC", "HDFC Securities"), ("KOTAK SECURITIES", "Kotak Securities"),
+    ("MOTILAL OSWAL", "Motilal Oswal"), ("SHAREKHAN", "Sharekhan"), ("INDMONEY", "INDmoney"),
+    ("SMALLCASE", "smallcase"), ("ET MONEY", "ET Money"), ("ETMONEY", "ET Money"), ("KUVERA", "Kuvera"),
+    ("SCRIPBOX", "Scripbox"), ("FYERS", "Fyers"), ("ALICE BLUE", "Alice Blue"), ("SAMCO", "Samco"),
+    ("NUVAMA", "Nuvama"), ("RAISE SECURITIES", "Dhan"), ("MONEYLICIOUS", "Dhan"),
+    ("INDIAN CLEARING CORP", "Indian Clearing Corporation"), ("ICCL", "Indian Clearing Corporation"),
+    ("NSE CLEARING", "NSE Clearing"), ("NSCCL", "NSE Clearing"), ("BSE STAR MF", "BSE StAR MF"),
+    ("BSESTARMF", "BSE StAR MF"), ("CAMS", "CAMS (mutual funds)"), ("KFINTECH", "KFintech (mutual funds)"),
+    ("KFIN TECH", "KFintech (mutual funds)"), ("MF UTILITIES", "MF Utilities"), ("NPS TRUST", "NPS"),
+    ("NSDL NPS", "NPS"), ("NATIONAL PENSION", "NPS"), ("PROTEAN", "NPS"), ("PPF", "PPF"),
+    ("SUKANYA", "Sukanya Samriddhi"), ("SOVEREIGN GOLD", "Sovereign Gold Bond"),
+]
+_INVEST_PLATFORM_RES = sorted(
+    ((re.compile(r"(?<![A-Z0-9])" + re.escape(k) + r"(?![A-Z])"), label) for k, label in INVEST_PLATFORMS),
+    key=lambda pr: len(pr[0].pattern), reverse=True)
+
+
+def investment_platform(text: str) -> str | None:
+    """Label of the investment platform named in the text, if any."""
+    upper = (text or "").upper()
+    for pattern, label in _INVEST_PLATFORM_RES:
+        if pattern.search(upper):
+            return label
+    return None
+
+
+# ---------------------------------------------------------------- the user's own rules (added 2026-12-13)
+# From the [categories] section of profile.local.toml: {"Investments": ["UPSTOX", ...], ...}.
+# Checked against the raw description after the built-in rules and they win. Debits take any category;
+# credits only Income / Investments / Transfers (a credit can't be groceries).
+_USER_KIND_DEBIT = {"Investments": TxnKind.INVESTMENT, "Transfers": TxnKind.SELF_TRANSFER}
+_USER_KIND_CREDIT = {"Income": TxnKind.INCOME, "Investments": TxnKind.SELF_TRANSFER,
+                     "Transfers": TxnKind.SELF_TRANSFER}
+
+
+def compile_user_rules(rules: dict[str, list[str]] | None) -> list[tuple[re.Pattern[str], str]]:
+    """(pattern, category) pairs, longest keyword first. Unknown categories are skipped (the profile
+    loader reports them)."""
+    canon = {c.lower(): c for c in CATEGORIES}
+    out = []
+    for cat, words in (rules or {}).items():
+        category = canon.get(str(cat).strip().lower())
+        if not category or category == "Uncategorised":
+            continue
+        for w in words or []:
+            w = " ".join(str(w).upper().split())
+            if len(w) >= 2:
+                out.append((re.compile(r"(?<![A-Z0-9])" + re.escape(w) + r"(?![A-Z0-9])"), category))
+    return sorted(out, key=lambda pr: len(pr[0].pattern), reverse=True)
+
+
+def apply_user_rules(txn: Transaction, compiled: list[tuple[re.Pattern[str], str]]) -> bool:
+    desc = txn.description.upper()
+    for pattern, category in compiled:
+        if not pattern.search(desc):
+            continue
+        if txn.direction == Direction.DEBIT:
+            kind = _USER_KIND_DEBIT.get(category, TxnKind.SPEND)
+        elif category in _USER_KIND_CREDIT:
+            kind = _USER_KIND_CREDIT[category]
+        else:
+            return False
+        txn.kind, txn.category, txn.category_source = kind, category, "user"
+        return True
+    return False
 
 _UPI = re.compile(r"^UPI[/-](?P<ref>[^/]*)/(?P<payee>[^/]*)/(?P<vpa>[^/]*)(?:/(?P<note>.*))?$", re.I)
 _CARD_LAST4 = re.compile(r"(?:X{2,}|\*{2,})(\d{4})")
@@ -338,8 +413,11 @@ def classify(txn: Transaction) -> Transaction:
         return set_(TxnKind.REFUND, rule.category if rule else "Uncategorised", rule.merchant if rule else None)
     if not debit and _has(desc, INCOME_TAGS):
         return set_(TxnKind.INCOME, "Income", "Cashback" if "CASHBACK" in desc else None)
-    if debit and _has(desc, INVEST_TAGS):
-        return set_(TxnKind.INVESTMENT, "Investments", "Mutual funds")
+    platform = investment_platform(desc)
+    if not debit and platform:  # sale proceeds / redemption: own money coming back, not income
+        return set_(TxnKind.SELF_TRANSFER, "Investments", platform)
+    if debit and (platform or _has(desc, INVEST_TAGS)):
+        return set_(TxnKind.INVESTMENT, "Investments", platform or "Mutual funds")
 
     upi = parse_upi(txn.description)
     rule = match_merchant(desc)
@@ -401,9 +479,12 @@ def pair_refunds_and_reversals(txns: list[Transaction], window_days: int = 60) -
             t.kind, t.category = TxnKind.OTHER_CREDIT, "Income"
 
 
-def categorize_all(txns: list[Transaction]) -> list[Transaction]:
+def categorize_all(txns: list[Transaction], user_rules: dict[str, list[str]] | None = None) -> list[Transaction]:
+    compiled = compile_user_rules(user_rules)
     for t in txns:
         classify(t)
+        if compiled:
+            apply_user_rules(t, compiled)
     pair_refunds_and_reversals(txns)
     return txns
 
