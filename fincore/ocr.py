@@ -2,7 +2,8 @@
 
 Privacy rule: statement images never leave this machine. Two local backends:
 
-* rapidocr  - RapidOCR (ONNX, models bundled in the wheel), runs inside the parsing
+* rapidocr  - RapidOCR (ONNX, models bundled in the wheel; pinned <1.3 because 1.4 drops
+              the spaces inside a text box), runs inside the parsing
               sandbox, no network. `pip install rapidocr-onnxruntime` (extra: ocr).
 * ollama    - a local vision model served by Ollama (default qwen3-vl:2b). Runs in the
               host process because the sandbox has no network; the URL must be a

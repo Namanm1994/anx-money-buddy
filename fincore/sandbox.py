@@ -296,7 +296,7 @@ def build_bundle_bytes() -> bytes:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for f in files:
             z.write(root / f, f)
-        z.writestr("requirements.txt", "pdfplumber>=0.11\npypdf[crypto]>=4.0\nrapidocr-onnxruntime>=1.2\n")
+        z.writestr("requirements.txt", "pdfplumber>=0.11\npypdf[crypto]>=4.0\nrapidocr-onnxruntime>=1.2,<1.3\n")
     return buf.getvalue()
 
 

@@ -19,7 +19,7 @@ dependencies = [
 [project.optional-dependencies]
 gmail = ["google-api-python-client>=2.100", "google-auth-oauthlib>=1.2"]
 cas = ["casparser>=0.7"]
-ocr = ["rapidocr-onnxruntime>=1.2"]  # local OCR for scanned statements
+ocr = ["rapidocr-onnxruntime>=1.2,<1.3"]  # local OCR for scanned statements
 pdf-export = ["weasyprint>=60"]
 dev = ["pytest>=8", "fpdf2>=2.7"]
 
