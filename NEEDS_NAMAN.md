@@ -4,7 +4,7 @@
 |---|---|---|
 | Repo | Public GitHub repo name; then `git remote add origin … && git push -u origin main` | rename = `APP_NAME` + `pyproject` name only |
 | Product name | Final name | `.env` `APP_NAME` or `fincore/config.py` `DEFAULT_APP_NAME` |
-| LLM | Provider + model (P4/P5), API key with $25 cap | `.env`: `LLM_PROVIDER=openai_compat`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` |
+| LLM | Provider + model (P4/P5), API key with a $2 credit limit (set on the key in the OpenRouter dashboard; the app's per-day request caps are a second layer) | `.env`: `LLM_PROVIDER=openai_compat`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` |
 | LLM pool (D23) | Up to 5 keys, one account per provider (OpenRouter $10 credits done: 1,000 free requests/day) | `.env`: `LLM_PROVIDER=pool`, `LLM_ROUTES` + each route's key env var (example in `.env.example`) |
 | LLM | Qualify each route: the 10 scripted questions must all come back "ok" | `python scripts/check_llm_routes.py` (uses real requests) |
 | Gmail | GCP project, OAuth Desktop client → `credentials.json`, bank sender addresses | repo root + `profile.local.toml` `[gmail] senders` |
