@@ -159,7 +159,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"results": results, "categorize": categorize_after_ingest(request, s)}
 
     @app.post("/api/upload")
-    async def upload(request: Request, files: list[UploadFile] = File(...), s: Session = Depends(session)) -> dict:
+    async def upload(request: Request, files: list[UploadFile] = File(...), categorize: bool = True,
+                     s: Session = Depends(session)) -> dict:
+        """categorize=false: the web app sends files one at a time (for a real progress bar) and calls
+        /api/categorize once at the end, so the LLM fallback runs once per batch, not once per file."""
         if s.label == "sample":
             s.store.clear()
             s.profile = Profile() if settings.is_hosted else load_profile(settings.profile_path)
@@ -178,8 +181,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         categorized = None
         if any(r["status"] == "added" for r in out):
             s.label = "uploads"
-            categorized = categorize_after_ingest(request, s)
+            if categorize:
+                categorized = categorize_after_ingest(request, s)
         return {"results": out, "categorize": categorized}
+
+    @app.post("/api/categorize")
+    def categorize(request: Request, s: Session = Depends(session)) -> dict:
+        """The categorisation step on its own: the end of a one-file-at-a-time upload."""
+        if not s.store.statements():
+            return {"categorize": None}
+        return {"categorize": categorize_after_ingest(request, s)}
 
     @app.delete("/api/data")
     def delete_data(s: Session = Depends(session)) -> dict:
