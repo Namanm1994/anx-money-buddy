@@ -1,0 +1,131 @@
+"""7 more Indian banks (savings + card) and 6 more European exports. Synthetic samples built from the
+banks' published layouts: every one must parse, reconcile, and be told apart by its letterhead."""
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from fincore.parsers import detect, parse_text
+from fincore.parsers.european_banks import supported_banks
+from fincore.parsers.indian_banks import letterhead_bank
+
+
+def _indian(bank_line: str, date_fmt: list[str], header: str) -> str:
+    d1, d2, d3 = date_fmt
+    return f"""{bank_line}
+Account Statement  IFSC: XXXX0001234  Account No: XXXXXXX4321
+Statement from {d1} to {d3}
+{header}
+{d1} Opening Balance 10,000.00
+{d1} UPI/612345678901/SWIGGY/swiggy@icici/Food 450.00 9,550.00
+{d2} NEFT-SBIN0001234-ACME TECHNOLOGIES-SALARY 50,000.00 59,550.00
+{d3} UPI/612345678902/HDFC BANK LOAN EMI 5,000.00 54,550.00
+"""
+
+
+INDIAN = [
+    ("sbi_savings", "STATE BANK OF INDIA", ["01 Jun 2026", "05 Jun 2026", "28 Jun 2026"],
+     "Txn Date Value Date Description Ref No./Cheque No. Debit Credit Balance"),
+    ("axis_savings", "AXIS BANK LIMITED", ["01-06-2026", "05-06-2026", "28-06-2026"],
+     "Tran Date Chq No Particulars Debit Credit Balance"),
+    ("kotak_savings", "Kotak Mahindra Bank Ltd", ["01-06-2026", "05-06-2026", "28-06-2026"],
+     "Date Narration Chq/Ref No Withdrawal (Dr) Deposit (Cr) Balance"),
+    ("idfc_savings", "IDFC FIRST Bank", ["01-Jun-2026", "05-Jun-2026", "28-Jun-2026"],
+     "Transaction Date Value Date Particulars Cheque No Debit Credit Balance"),
+    ("yes_savings", "YES BANK", ["01/06/2026", "05/06/2026", "28/06/2026"],
+     "Transaction Date Value Date Description Withdrawals Deposits Running Balance"),
+    ("bob_savings", "Bank of Baroda", ["01/06/2026", "05/06/2026", "28/06/2026"],
+     "DATE PARTICULARS CHQ.NO. WITHDRAWALS DEPOSITS BALANCE"),
+    ("pnb_savings", "Punjab National Bank", ["01/06/2026", "05/06/2026", "28/06/2026"],
+     "Txn Date Description Cheque No Dr Amount Cr Amount Balance"),
+]
+
+
+@pytest.mark.parametrize("fmt,bank,dates,header", INDIAN)
+def test_indian_bank_savings(fmt, bank, dates, header):
+    text = _indian(bank, dates, header)
+    assert detect(text).format_id == fmt
+    st = parse_text(text, "f1")
+    assert [str(t.amount) for t in st.transactions] == ["450.00", "50000.00", "5000.00"]
+    assert [t.direction.value for t in st.transactions] == ["debit", "credit", "debit"]
+    assert st.opening_balance == Decimal("10000.00") and st.closing_balance == Decimal("54550.00")
+    assert st.period_start == date(2026, 6, 1) and any("not yet tested" in w for w in st.warnings)
+
+
+def test_upi_notes_naming_other_banks_do_not_change_the_bank():
+    text = _indian("AXIS BANK LIMITED", ["01-06-2026", "05-06-2026", "28-06-2026"],
+                   "Tran Date Particulars Debit Credit Balance")
+    assert "HDFC BANK" in text and letterhead_bank(text) == "axis"
+
+
+def test_unknown_indian_bank_uses_generic_reader():
+    text = _indian("Some Cooperative Bank", ["01/06/2026", "05/06/2026", "28/06/2026"],
+                   "Date Particulars Withdrawals Deposits Balance").replace("HDFC BANK LOAN", "LOAN")
+    st = parse_text(text, "f1")
+    assert st.institution == "Bank (India)" and len(st.transactions) == 3
+
+
+def test_other_bank_credit_card():
+    text = """SBI Card
+SimplySAVE SBI Card Credit Card Statement  Card No: XXXX XXXX XXXX 1234
+Statement Date 12 Jun 2026  Payment Due Date 02 Jul 2026
+Total Amount Due 1,450.00  Minimum Amount Due 100.00  Credit Limit 1,00,000.00
+Date Transaction Details Amount
+14 May 2026 SWIGGY BANGALORE 450.00
+20 May 2026 AMAZON PAY INDIA 1,000.00
+"""
+    assert detect(text).format_id == "sbi_card"
+    st = parse_text(text, "f1")
+    assert [str(t.amount) for t in st.transactions] == ["450.00", "1000.00"]
+
+
+EU = {
+    "sparkasse_csv": ('"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";'
+                      '"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info"\n'
+                      '"DE00123";"02.06.26";"02.06.26";"LASTSCHRIFT";"Strom Juni";"Stadtwerke GmbH";"DE11";"X";"-80,00";"EUR";"Umsatz gebucht"\n'
+                      '"DE00123";"30.06.26";"30.06.26";"GUTSCHRIFT";"Gehalt";"ACME GmbH";"DE22";"Y";"2.500,00";"EUR";"Umsatz gebucht"\n',
+                      ["80.00", "2500.00"], "EUR"),
+    "rabobank_csv": ('"IBAN/BBAN","Munt","BIC","Volgnr","Datum","Rentedatum","Bedrag","Saldo na trn","Tegenrekening IBAN/BBAN",'
+                     '"Naam tegenpartij","Omschrijving-1"\n'
+                     '"NL00RABO0123","EUR","RABONL2U","000000000000001","2026-06-02","2026-06-02","-12,50","987,50","NL11",'
+                     '"Albert Heijn","Boodschappen"\n'
+                     '"NL00RABO0123","EUR","RABONL2U","000000000000002","2026-06-30","2026-06-30","+500,00","1487,50","NL22",'
+                     '"Werkgever BV","Salaris"\n', ["12.50", "500.00"], "EUR"),
+    "societe_generale_csv": ("=\"0001234\";Compte courant;\n\nDate de l'opération;Libellé;Détail de l'écriture;"
+                             "Montant de l'opération;Devise\n02/06/2026;CARTE X1234;CARTE X1234 CARREFOUR;-45,20;EUR\n"
+                             "30/06/2026;VIR RECU;VIR RECU SALAIRE ACME;2000,00;EUR\n", ["45.20", "2000.00"], "EUR"),
+    "barclays_uk_csv": ("Number,Date,Account,Amount,Subcategory,Memo\n,02/06/2026,20-00-00 12345678,-23.40,PAYMENT,TESCO STORES\n"
+                        ",30/06/2026,20-00-00 12345678,1800.00,DIRECTDEP,ACME LTD SALARY\n", ["23.40", "1800.00"], "GBP"),
+    "monzo_csv": ("Transaction ID,Date,Time,Type,Name,Emoji,Category,Amount,Currency,Local amount,Local currency,"
+                  "Notes and #tags,Address,Receipt,Description,Category split,Money Out,Money In\n"
+                  "tx_1,02/06/2026,12:00:00,Card payment,Pret A Manger,,Eating out,-4.50,GBP,-4.50,GBP,,,,PRET,,-4.50,\n"
+                  "tx_2,30/06/2026,09:00:00,Faster payment,ACME LTD,,Income,1500.00,GBP,1500.00,GBP,,,,SALARY,,,1500.00\n",
+                  ["4.50", "1500.00"], "GBP"),
+}
+
+
+@pytest.mark.parametrize("fmt", list(EU))
+def test_more_european_exports(fmt):
+    text, amounts, cur = EU[fmt]
+    assert detect(text).format_id == fmt
+    st = parse_text(text, "f1")
+    assert [str(t.amount) for t in st.transactions] == amounts and st.currency == cur
+    assert [t.direction.value for t in st.transactions] == ["debit", "credit"]
+    assert any("not yet tested" in w for w in st.warnings)
+
+
+def test_abn_amro_txt():
+    text = ("123456789\tEUR\t20260602\t1000,00\t987,55\t20260602\t-12,45\t"
+            "/TRTP/SEPA OVERBOEKING/IBAN/NL00BANK0123/BIC/BANKNL2A/NAME/J JANSEN/REMI/Lunch/EREF/NOTPROVIDED\n"
+            "123456789\tEUR\t20260630\t987,55\t2987,55\t20260630\t2000,00\t"
+            "/TRTP/SEPA OVERBOEKING/IBAN/NL11/BIC/X/NAME/ACME BV/REMI/Salaris juni/EREF/1\n")
+    assert detect(text).format_id == "abn_amro_txt"
+    st = parse_text(text, "f1")
+    assert st.opening_balance == Decimal("1000.00") and st.closing_balance == Decimal("2987.55")
+    assert st.transactions[0].description == "SEPA-J JANSEN-Lunch"
+
+
+def test_supported_list_counts_and_flags():
+    banks = {b["bank"]: b for b in supported_banks()}
+    assert len([b for b in banks if b != "Any SEPA bank"]) == 13
+    assert banks["Deutsche Bank"]["verified"] and not banks["Monzo"]["verified"]

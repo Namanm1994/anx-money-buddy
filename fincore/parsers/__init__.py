@@ -9,4 +9,5 @@ from fincore.parsers.base import (  # noqa: F401
 )
 
 european_banks.register_european()
+indian_banks.register_generic()
 european_banks.register_fallbacks()

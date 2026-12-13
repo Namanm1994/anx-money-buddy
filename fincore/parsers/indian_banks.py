@@ -366,7 +366,8 @@ class _Bank(StatementParser):
     institution = ""
 
     def _mentions_bank(self, low: str) -> bool:
-        return self.bank in low
+        # the letterhead decides: an Axis statement full of "UPI/.../HDFC" notes is not an HDFC statement
+        return letterhead_bank(low) == self.bank
 
 
 class HdfcCardParser(_Bank):
@@ -475,5 +476,97 @@ class IciciSavingsParser(HdfcSavingsParser):
         return stmt
 
 
+# ---------- more Indian banks: one table reader, told apart by the letterhead ----------
+# Built from the banks' published statement layouts, not yet from real statements (VERIFIED = False).
+# Every one reads the same date-led rows with a running balance, so a wrong guess shows up as a
+# reconciliation gap, never as silently wrong totals.
+# (format id, label, institution, names as printed in the letterhead, card product name)
+OTHER_BANKS = [
+    ("sbi", "State Bank of India", "SBI", ("state bank of india", "sbi"), "sbi card"),
+    ("axis", "Axis Bank", "Axis Bank", ("axis bank",), "axis bank"),
+    ("kotak", "Kotak Mahindra Bank", "Kotak Mahindra Bank", ("kotak mahindra bank", "kotak"), "kotak"),
+    ("idfc", "IDFC FIRST Bank", "IDFC FIRST Bank", ("idfc first bank", "idfc bank"), "idfc first"),
+    ("yes", "YES BANK", "YES BANK", ("yes bank",), "yes bank"),
+    ("bob", "Bank of Baroda", "Bank of Baroda", ("bank of baroda", "bob financial"), "bobcard"),
+    ("pnb", "Punjab National Bank", "Punjab National Bank", ("punjab national bank",), "pnb"),
+]
+_ALL_BANK_NAMES = [(n, key) for key, _, _, names, _ in OTHER_BANKS for n in names] + \
+    [("hdfc bank", "hdfc"), ("hdfcbank", "hdfc"), ("hdfc", "hdfc"), ("icici bank", "icici"), ("icicibank", "icici"),
+     ("icici", "icici")]
+_TABLE_WORDS = (("balance",), ("withdrawal", "debit", "dr"), ("deposit", "credit", "cr"))
+
+
+def letterhead_bank(text: str) -> str | None:
+    """The bank named first in the header, above the transaction table (rows name other banks in UPI notes)."""
+    lines = text[:6000].splitlines()
+    cut = next((i for i, ln in enumerate(lines) if _TABLE_HEADER.search(ln.lower())), min(len(lines), 25))
+    top = "\n".join(lines[:cut]).lower()
+    hits = [(m.start(), key) for name, key in _ALL_BANK_NAMES
+            for m in [re.search(rf"\b{re.escape(name)}\b", top)] if m]
+    return min(hits)[1] if hits else None
+
+
+def _has_table(low: str) -> bool:
+    return all(any(re.search(rf"\b{w}(?:s|\b)", low) for w in group) for group in _TABLE_WORDS)
+
+
+class OtherBankSavingsParser(StatementParser):
+    verified = False
+
+    def __init__(self, key: str, label: str, institution: str):
+        self.key, self.institution = key, institution
+        self.format_id, self.label = f"{key}_savings", f"{label} account statement"
+
+    def detect(self, text: str) -> bool:
+        low = text[:6000].lower()
+        return letterhead_bank(text) == self.key and not _is_card(low) and _has_table(low)
+
+    def parse(self, text: str, file_id: str) -> Statement:
+        stmt = parse_savings(text, file_id, self.institution, " ")
+        stmt.warnings.append(f"{self.institution} support is new and not yet tested on a real statement; "
+                             "check the totals badge.")
+        return stmt
+
+
+class OtherBankCardParser(StatementParser):
+    verified = False
+
+    def __init__(self, key: str, label: str, institution: str, product: str):
+        self.key, self.institution, self.product = key, institution, product
+        self.format_id, self.label = f"{key}_card", f"{label} credit card statement"
+
+    def detect(self, text: str) -> bool:
+        low = text[:6000].lower()
+        return _is_card(low) and (letterhead_bank(text) == self.key or self.product in low[:2500])
+
+    def parse(self, text: str, file_id: str) -> Statement:
+        stmt = parse_card(text, file_id, self.institution)
+        stmt.warnings.append(f"{self.institution} card support is new and not yet tested on a real statement.")
+        return stmt
+
+
+class IndianBankSavingsParser(StatementParser):
+    """Any other Indian bank: date-led rows with a running balance, under an Indian header (IFSC / INR / ₹)."""
+    format_id, label, verified = "indian_bank_savings", "Indian bank account statement (generic)", False
+
+    def detect(self, text: str) -> bool:
+        low = text[:6000].lower()
+        return (bool(re.search(r"\bifsc\b|\binr\b|₹|\bneft\b|\bupi\b", low)) and not _is_card(low)
+                and _has_table(low) and len(_blocks(text)) >= 2)
+
+    def parse(self, text: str, file_id: str) -> Statement:
+        stmt = parse_savings(text, file_id, "Bank (India)", " ")
+        stmt.warnings.append("Bank not recognised: read with the generic Indian statement reader.")
+        return stmt
+
+
+def register_generic() -> None:
+    """After every named bank (Indian and European), before the CSV/CAMT/MT940 fallbacks."""
+    register(IndianBankSavingsParser())
+
+
 for _p in (HdfcCardParser(), IciciCardParser(), HdfcSavingsParser(), IciciSavingsParser()):
     register(_p)
+for _key, _label, _inst, _names, _product in OTHER_BANKS:
+    register(OtherBankCardParser(_key, _label, _inst, _product))
+    register(OtherBankSavingsParser(_key, _label, _inst))

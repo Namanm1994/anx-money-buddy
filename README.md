@@ -23,10 +23,16 @@ MCP clients ──/mcp──────┘   parse → categorise →  └─�
   never leave the machine) → decrypted bytes parsed **inside the Sandcovery sandbox** by the parser registry
   (`fincore/parsers/`, packaged by `scripts/build_sandbox_bundle.py`) → returned rows re-validated → reconcile
   (per-kind formula; failures stay in totals with a red badge) → categorise on raw text → redact → store.
-- **Supported statements:** ICICI and HDFC savings accounts and credit cards (PDF); Deutsche Bank, ING (DE/NL),
-  Commerzbank, BNP Paribas, Santander (ES), N26 and Revolut exports (CSV; German bank PDFs too); any bank's
-  CAMT.053 XML or MT940 file; and any CSV whose columns can be found by name (EN/DE/FR/ES/NL/IT). Built from the
-  banks' published layouts and tested on synthetic files: send redacted real samples to tune them. Parsers that
+- **Supported statements:**
+  - **India (9 banks, savings + credit card PDFs):** ICICI and HDFC (tested on real statements); SBI, Axis, Kotak,
+    IDFC FIRST, YES BANK, Bank of Baroda and PNB (new); any other Indian bank through a generic table reader.
+    The bank is read from the letterhead above the transaction table, not from UPI notes in the rows.
+  - **Europe (13 banks):** Deutsche Bank, ING (DE/NL), Commerzbank, BNP Paribas, Santander (ES), N26, Revolut
+    (CSV; German bank PDFs too); Sparkasse, Rabobank, Société Générale, Barclays and Monzo (CSV) and ABN AMRO
+    (TXT) (new). Plus any bank's CAMT.053 XML or MT940 file, and any CSV whose columns can be found by name
+    (EN/DE/FR/ES/NL/IT).
+  - Banks marked new are built from published layouts and tested on synthetic files only; their imports carry a
+    "not yet tested on a real statement" warning. Send redacted real samples to tune them. Parsers that
   read balances use the running balance to choose each row's direction and amount, and the printed summary
   totals are cross-checked; any mismatch shows as a warning, never a silent guess.
 - **Scanned PDFs (OCR fallback):** pages with no text layer are read **on this machine only**: RapidOCR inside
