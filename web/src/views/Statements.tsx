@@ -29,12 +29,13 @@ export function StatementsCard({ version }: { version: number }) {
       <CardHeader><CardTitle>Statements loaded</CardTitle></CardHeader>
       <CardContent>
         <table className="w-full text-xs">
-          <thead className="text-muted-foreground"><tr><th className="text-left">Account</th><th className="text-left">Period</th><th className="text-right">Rows</th><th className="text-right">Check</th></tr></thead>
+          <thead className="text-muted-foreground"><tr><th className="text-left">Account</th><th className="text-left">Period</th><th className="text-left">Currency</th><th className="text-right">Rows</th><th className="text-right">Check</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={String(r.file_id)} className="border-t">
                 <td className="py-1 font-mono">{String(r.account_id)}</td>
                 <td>{String(r.period_start)} → {String(r.period_end)}</td>
+                <td>{String(r.currency ?? 'INR')}</td>
                 <td className="text-right">{String(r.txn_count)}</td>
                 <td className="text-right">
                   {r.reconciled === true && <Badge>reconciled</Badge>}

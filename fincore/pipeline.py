@@ -76,8 +76,8 @@ def ingest_statement(store: Store, stmt: Statement, profile: Profile) -> IngestR
             t.assign_id(i)
     reconcile(stmt)
     if stmt.currency != "INR":
-        stmt.warnings.append(f"Amounts are in {stmt.currency}. Totals do not convert currencies yet and the "
-                             "dashboard shows them with the rupee sign.")
+        stmt.warnings.append(f"Amounts are in {stmt.currency}. Totals are kept per currency and never "
+                             "added to accounts in other currencies.")
     categorize_all(stmt.transactions)  # on RAW descriptions (F8)
     redactor = redactor_for(store, profile)
     filtered = 0

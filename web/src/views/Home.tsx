@@ -3,11 +3,11 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CalendarClock, CircleAlert, PiggyBank, Receipt, Repeat } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { api, num, type Fact } from '@/lib/api'
+import { api, compactMoney, getActiveCurrency, num, setActiveCurrency, setCurrencySymbol, type Fact } from '@/lib/api'
 import { CategoryPie, type PieSlice } from '@/components/CategoryPie'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const compact = (v: number) => (Math.abs(v) >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : Math.abs(v) >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`)
+const compact = compactMoney
 const tooltipStyle = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }
 const noPaise = (f?: Fact) => f?.display.replace(/\.00$/, '') ?? '–'
 
@@ -41,17 +41,19 @@ export function Home({ version, top }: { version: number; top?: ReactNode }) {
   const [colorOrder, setColorOrder] = useState<string[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [drill, setDrill] = useState<{ category: string; data: any } | null>(null)
+  const [currency, setCurrency] = useState<string | null>(getActiveCurrency())
 
   useEffect(() => {
-    api.home().then(setHome)
+    setActiveCurrency(currency)
+    api.home().then((h: any) => { setCurrencySymbol(h?.currency?.symbol); setHome(h) })
     api.tool('list_data_coverage').then(setCoverage)
     // stable colour order: the all-months ranking, so a category keeps its colour when the period changes
     api.categoryPie('all').then((p: any) => setColorOrder(p.slices.map((s: PieSlice) => s.category).filter((c: string) => c !== 'Other')))
-  }, [version])
+  }, [version, currency])
   useEffect(() => {
     api.categoryPie(period).then(setPie)
     setDrill(null); setSelected(null)
-  }, [period, version])
+  }, [period, version, currency])
 
   const onSlice = async (s: PieSlice) => {
     setSelected(s.category)
@@ -75,6 +77,18 @@ export function Home({ version, top }: { version: number; top?: ReactNode }) {
       {coverage?.warnings?.map((w: string, i: number) => (
         <div key={i} className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"><AlertTriangle className="size-4" />{w}</div>
       ))}
+
+      {home.currencies?.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs">
+          <span className="text-muted-foreground">Showing</span>
+          {home.currencies.map((c: string) => (
+            <button key={c} type="button" aria-pressed={home.currency.code === c}
+              className={`rounded-md border px-2 py-0.5 ${home.currency.code === c ? 'bg-primary text-primary-foreground' : 'bg-card'}`}
+              onClick={() => setCurrency(c)}>{c} accounts</button>
+          ))}
+          <span className="text-muted-foreground">{home.currency_note}</span>
+        </div>
+      )}
 
       {/* headline: am I OK? */}
       <div>

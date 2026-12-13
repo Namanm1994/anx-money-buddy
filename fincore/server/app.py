@@ -197,15 +197,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(400, str(exc)[:200]) from exc
 
     @app.get("/api/dashboard/home")
-    def home(s: Session = Depends(session)) -> dict:
+    def home(currency: str | None = None, s: Session = Depends(session)) -> dict:
         from fincore.home import home_summary
-        return home_summary(s.store, FactSheet())
+        return home_summary(s.store, FactSheet(), currency=currency)
 
     @app.get("/api/dashboard/category_pie")
-    def pie(period: str = "all", top: int = 6, s: Session = Depends(session)) -> dict:
-        from fincore.tools import Ctx, category_pie
+    def pie(period: str = "all", top: int = 6, currency: str | None = None, s: Session = Depends(session)) -> dict:
+        from fincore.tools import Ctx, category_pie, currency_meta
         try:
-            return category_pie(Ctx(s.store, FactSheet()), period, top)
+            ctx = Ctx(s.store.in_currency(currency), FactSheet())
+            return {**category_pie(ctx, period, top), **currency_meta(ctx.store)}
         except (ValueError, TypeError) as exc:
             raise HTTPException(400, str(exc)[:200]) from exc
 

@@ -20,7 +20,7 @@ _LIST_NUM = re.compile(r"^(\s*)\d{1,2}[.)]\s", re.M)
 _YEAR = re.compile(r"^(19|20)\d{2}$")
 _MONTH = re.compile(r"\b(" + "|".join(MONTH_NAMES) + r")\b(?:\s+(\d{4}))?", re.I)
 # a number word right after a currency sign is never OK, even inside a word
-_CURRENCY_NUMBER = re.compile(r"(?:₹|Rs\.?|INR)\s*\d")
+_CURRENCY_NUMBER = re.compile(r"(?:₹|Rs\.?|INR|€|EUR|£|GBP|\$|USD)\s*\d")
 
 
 @dataclass

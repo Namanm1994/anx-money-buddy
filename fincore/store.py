@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS statements (
   file_id TEXT PRIMARY KEY, account_id TEXT, account_kind TEXT, institution TEXT,
   period_start TEXT, period_end TEXT, opening TEXT, closing TEXT, source TEXT,
   format_id TEXT, reconciled INTEGER, gap TEXT, txn_count INTEGER,
-  due_date TEXT, min_due TEXT, credit_limit TEXT
+  due_date TEXT, min_due TEXT, credit_limit TEXT, currency TEXT
 );
 CREATE TABLE IF NOT EXISTS transactions (
   id TEXT PRIMARY KEY, file_id TEXT, account_id TEXT, account_kind TEXT, date TEXT,
@@ -53,7 +53,7 @@ class Store:
         with self._lock:
             self._conn.executescript(SCHEMA)
             have = {r[1] for r in self._conn.execute("PRAGMA table_info(statements)")}
-            for col in ("due_date", "min_due", "credit_limit"):  # migrate older local DBs
+            for col in ("due_date", "min_due", "credit_limit", "currency"):  # migrate older local DBs
                 if col not in have:
                     self._conn.execute(f"ALTER TABLE statements ADD COLUMN {col} TEXT")
             self._conn.commit()
@@ -114,7 +114,7 @@ class Store:
                 )
                 added += 1
             self._conn.execute(
-                "INSERT OR REPLACE INTO statements VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO statements VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (stmt.file_id, stmt.account_id, str(stmt.account_kind), stmt.institution,
                  stmt.period_start.isoformat(), stmt.period_end.isoformat(),
                  str(stmt.opening_balance) if stmt.opening_balance is not None else None,
@@ -124,7 +124,7 @@ class Store:
                  str(stmt.reconcile_gap) if stmt.reconcile_gap is not None else None, added,
                  stmt.due_date.isoformat() if stmt.due_date else None,
                  None if stmt.min_due is None else str(stmt.min_due),
-                 None if stmt.credit_limit is None else str(stmt.credit_limit)),
+                 None if stmt.credit_limit is None else str(stmt.credit_limit), stmt.currency or "INR"),
             )
             self._conn.commit()
         self.save_token_map()
@@ -133,13 +133,37 @@ class Store:
     def statements(self) -> list[dict]:
         cols = ["file_id", "account_id", "account_kind", "institution", "period_start", "period_end",
                 "opening", "closing", "source", "format_id", "reconciled", "gap", "txn_count",
-                "due_date", "min_due", "credit_limit"]
+                "due_date", "min_due", "credit_limit", "currency"]
         out = []
         for r in self._rows(f"SELECT {', '.join(cols)} FROM statements ORDER BY account_id, period_start"):
             d = dict(zip(cols, r))
             d["reconciled"] = None if d["reconciled"] is None else bool(d["reconciled"])
+            d["currency"] = d["currency"] or "INR"
             out.append(d)
         return out
+
+    # ---------- currencies ----------
+    def account_currencies(self) -> dict[str, str]:
+        """account_id -> ISO currency of its statements (an account holds one currency)."""
+        return {r[0]: (r[1] or "INR") for r in self._rows("SELECT account_id, currency FROM statements")}
+
+    def currencies(self) -> list[str]:
+        """Currencies in the data, most transactions first (INR first on a tie)."""
+        acct = self.account_currencies()
+        counts: Counter = Counter()
+        for (account_id, n) in self._rows("SELECT account_id, COUNT(*) FROM transactions GROUP BY account_id"):
+            counts[acct.get(account_id, "INR")] += n
+        for c in set(acct.values()):
+            counts.setdefault(c, 0)
+        return sorted(counts, key=lambda c: (-counts[c], c != "INR", c))
+
+    def primary_currency(self) -> str:
+        cur = self.currencies()
+        return cur[0] if cur else "INR"
+
+    def in_currency(self, currency: str | None = None) -> "CurrencyView":
+        """A read view limited to accounts in one currency, so no total ever mixes currencies."""
+        return CurrencyView(self, (currency or self.primary_currency()).upper())
 
     def transactions(self) -> list[Transaction]:
         out = []
@@ -215,3 +239,31 @@ class Store:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+
+class CurrencyView:
+    """Store proxy for analytics: statements() and transactions() only return accounts in `currency`.
+    Everything else (caches, token map, holdings) goes to the underlying store."""
+
+    def __init__(self, store: Store, currency: str):
+        self._store = store
+        self.currency = currency
+
+    def __getattr__(self, name):
+        return getattr(self._store, name)
+
+    def _accounts(self) -> set[str]:
+        return {a for a, c in self._store.account_currencies().items() if c == self.currency}
+
+    def statements(self) -> list[dict]:
+        return [s for s in self._store.statements() if s["currency"] == self.currency]
+
+    def transactions(self) -> list[Transaction]:
+        keep = self._accounts()
+        return [t for t in self._store.transactions() if t.account_id in keep]
+
+    def other_currencies(self) -> list[str]:
+        return [c for c in self._store.currencies() if c != self.currency]
+
+    def in_currency(self, currency: str | None = None) -> "CurrencyView":
+        return self._store.in_currency(currency or self.currency)

@@ -24,7 +24,7 @@ from fincore.facts import FactSheet, month_display
 from fincore.models import AccountKind
 from fincore.money import ZERO, pct, q2
 from fincore.store import Store
-from fincore.tools import (Ctx, _category_totals, _flow, _month_of, coverage_months, find_subscriptions,
+from fincore.tools import (Ctx, currency_meta, _category_totals, _flow, _month_of, coverage_months, find_subscriptions,
                            spend_amount)
 
 FEE_CATEGORY = "Fees & Charges"
@@ -37,12 +37,17 @@ def _usual(values: list[Decimal]) -> Decimal | None:
     return Decimal(str(median(values))) if values else None
 
 
-def home_summary(store: Store, facts: FactSheet | None = None, today: date | None = None) -> dict:
+def home_summary(store: Store, facts: FactSheet | None = None, today: date | None = None,
+                 currency: str | None = None) -> dict:
+    """One currency at a time (the one with most transactions unless asked): see Ctx / currency_meta."""
     f = facts or FactSheet()
+    store = store.in_currency(currency)
+    f.currency = store.currency
+    meta = currency_meta(store)
     today = today or date.today()
     months, complete = coverage_months(store)
     if not months:
-        return {"empty": True}
+        return {"empty": True, **meta}
     latest = (complete or months)[-1]
     idx = months.index(latest)
     prior = months[max(0, idx - USUAL_WINDOW):idx]
@@ -163,4 +168,4 @@ def home_summary(store: Store, facts: FactSheet | None = None, today: date | Non
 
     return {"empty": False, "headline": headline, "saved": saved, "fees": fees, "card_dues": card_dues,
             "subscriptions": subscriptions, "changes": changes, "cushion": cushion, "cash_flow": cash_flow,
-            "today": today.isoformat()}
+            "today": today.isoformat(), **meta}

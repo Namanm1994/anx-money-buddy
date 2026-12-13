@@ -84,3 +84,22 @@ def largest_remainder_pcts(values: list[Decimal]) -> list[Decimal]:
     for i in order[:short]:
         floors[i] += 1
     return [Decimal(f) / 10 for f in floors]
+
+
+CURRENCY_SYMBOLS = {"INR": "₹", "EUR": "€", "GBP": "£", "USD": "$", "CHF": "CHF ", "PLN": "zł ", "SEK": "kr ",
+                    "DKK": "kr ", "NOK": "kr ", "CZK": "Kč ", "HUF": "Ft "}
+
+
+def currency_symbol(code: str) -> str:
+    code = (code or "INR").upper()
+    return CURRENCY_SYMBOLS.get(code, f"{code} ")
+
+
+def format_money(value: Decimal, currency: str = "INR", *, decimals: bool = True) -> str:
+    """INR keeps lakh/crore grouping (₹1,23,456.50); others use thousands grouping (€1,234.56)."""
+    if (currency or "INR").upper() == "INR":
+        return format_inr(value, decimals=decimals)
+    v = q2(value) if decimals else value.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    sign = "-" if v < 0 else ""
+    body = f"{abs(v):,.2f}" if decimals else f"{abs(v):,.0f}"
+    return f"{sign}{currency_symbol(currency)}{body}"
