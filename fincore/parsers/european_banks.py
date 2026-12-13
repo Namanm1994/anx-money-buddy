@@ -1,8 +1,9 @@
-"""European bank statements: 7 banks as plug-ins plus generic fallbacks.
+"""European bank statements: 13 banks as plug-ins plus generic fallbacks.
 
 Banks (CSV exports from online banking; Deutsche Bank / Commerzbank / ING DE also as PDF):
     Deutsche Bank, ING (Germany and Netherlands), Commerzbank, BNP Paribas, Santander (Spain),
-    N26, Revolut.
+    N26, Revolut, Sparkasse, Rabobank, ABN AMRO (TXT export), Société Générale, Barclays (UK),
+    Monzo (UK). The last six are marked unverified until checked against a real export.
 Generic fallbacks, tried after every bank parser:
     CAMT.053 XML (ISO 20022 statement every SEPA bank can export), MT940 (SWIFT text export),
     and a heuristic CSV reader (finds date / description / amount or debit+credit columns in
@@ -149,6 +150,7 @@ class CsvSpec:
     default_currency: str = "EUR"
     preamble_hint: str = ""                    # extra text that must appear above the header (optional)
     kind: AccountKind = AccountKind.SAVINGS
+    verified: bool = True                      # False: built from documentation only, no real export seen yet
 
 
 def _col(header: list[str], names: list[str]) -> int | None:
@@ -327,6 +329,27 @@ SPECS: list[CsvSpec] = [
             signature=["type", "product", "started date", "completed date", "description", "amount", "state"],
             date=["completed date", "started date"], purpose=["description"], booking_type=["type"],
             amount=["amount"], fee=["fee"], currency=["currency"], balance=["balance"], state=["state"]),
+    # ---- added 2026-12-13 from published export layouts; not yet checked against real files ----
+    CsvSpec("sparkasse_csv", "Sparkasse CSV (CSV-CAMT)", "Sparkasse",
+            signature=["auftragskonto", "buchungstag", "beguenstigter zahlungspflichtiger"],
+            date=["buchungstag"], counterparty=["beguenstigter zahlungspflichtiger"], purpose=["verwendungszweck"],
+            booking_type=["buchungstext"], amount=["betrag"], currency=["waehrung"], verified=False),
+    CsvSpec("rabobank_csv", "Rabobank CSV", "Rabobank",
+            signature=["volgnr", "datum", "bedrag", "naam tegenpartij"],
+            date=["datum"], counterparty=["naam tegenpartij"], purpose=["omschrijving 1", "omschrijving"],
+            amount=["bedrag"], balance=["saldo na trn"], currency=["munt"], verified=False),
+    CsvSpec("societe_generale_csv", "Société Générale CSV", "Société Générale",
+            signature=["date de l operation", "libelle", "montant de l operation"],
+            date=["date de l operation"], purpose=["detail de l ecriture", "libelle"],
+            amount=["montant de l operation"], currency=["devise"], verified=False),
+    CsvSpec("barclays_uk_csv", "Barclays (UK) CSV", "Barclays",
+            signature=["number", "date", "account", "amount", "subcategory", "memo"],
+            date=["date"], purpose=["memo"], booking_type=["subcategory"], amount=["amount"],
+            default_currency="GBP", verified=False),
+    CsvSpec("monzo_csv", "Monzo CSV", "Monzo",
+            signature=["transaction id", "name", "emoji", "amount"],
+            date=["date"], counterparty=["name"], purpose=["notes and tags", "description"],
+            booking_type=["type"], amount=["amount"], currency=["currency"], default_currency="GBP", verified=False),
 ]
 
 
@@ -345,7 +368,10 @@ class EuropeanCsvParser(StatementParser):
         return _find_header(rows, self.spec.signature) is not None
 
     def parse(self, text: str, file_id: str) -> Statement:
-        return parse_csv_spec(self.spec, text, file_id)
+        stmt = parse_csv_spec(self.spec, text, file_id)
+        if not self.spec.verified:
+            stmt.warnings.append(f"{self.spec.institution} support is new and not yet tested on a real export.")
+        return stmt
 
 
 # ---------------------------------------------------------------- German-style PDF statements
@@ -641,7 +667,56 @@ class GenericTableCsvParser(StatementParser):
 
 # ---------------------------------------------------------------- registration
 
-BANK_PARSERS = [EuropeanCsvParser(s) for s in SPECS] + [GermanPdfParser()]
+class AbnAmroTxtParser(StatementParser):
+    """ABN AMRO "TXT" export: tab-separated, no header. Fields: account, currency, booking date (YYYYMMDD),
+    start balance, end balance, value date, amount, description ("/TRTP/.../NAME/<party>/REMI/<text>/...")."""
+    format_id, label, verified = "abn_amro_txt", "ABN AMRO TXT export", False
+    _ROW = re.compile(r"^\d{6,10}\t[A-Z]{3}\t\d{8}\t")
+
+    def detect(self, text: str) -> bool:
+        rows = [ln for ln in text.splitlines() if ln.strip()][:5]
+        return bool(rows) and all(self._ROW.match(ln) and ln.count("\t") >= 7 for ln in rows)
+
+    @staticmethod
+    def _field(desc: str, tag: str) -> str:
+        m = re.search(rf"/{tag}/(.*?)(?=/[A-Z]{{3,5}}/|$)", desc)
+        return m.group(1).strip() if m else ""
+
+    def parse(self, text: str, file_id: str) -> Statement:
+        txns, spans = [], []
+        account = ""
+        currency = "EUR"
+        for ln in text.splitlines():
+            f = ln.split("\t")
+            if len(f) < 8 or not self._ROW.match(ln):
+                continue
+            account, currency = f[0], f[1]
+            d = datetime.strptime(f[2], "%Y%m%d").date()
+            start, end, value = eu_amount(f[3], True), eu_amount(f[4], True), eu_amount(f[6], True)
+            if value == ZERO:
+                continue
+            desc = re.sub(r"\s+", " ", "\t".join(f[7:])).strip()
+            name, remi = self._field(desc, "NAME"), self._field(desc, "REMI")
+            text_desc = _describe(name, remi) if (name or remi) else desc
+            txns.append(Transaction(account_id=account_label(AccountKind.SAVINGS, account[-4:]),
+                                    account_kind=AccountKind.SAVINGS, date=d, description=text_desc[:300],
+                                    amount=abs(value), direction=Direction.CREDIT if value > 0 else Direction.DEBIT,
+                                    balance=end, file_id=file_id))
+            spans.append((d, start, end))
+        if not txns:
+            raise ParseError("no transactions found")
+        txns.sort(key=lambda t: t.date)
+        spans.sort(key=lambda x: x[0])
+        stmt = Statement(file_id=file_id, account_id=txns[0].account_id, account_kind=AccountKind.SAVINGS,
+                         institution="ABN AMRO", period_start=txns[0].date, period_end=txns[-1].date,
+                         opening_balance=spans[0][1], closing_balance=spans[-1][2], transactions=txns,
+                         currency=currency)
+        stmt.currency_source = "field"
+        stmt.warnings.append("ABN AMRO support is new and not yet tested on a real export.")
+        return stmt
+
+
+BANK_PARSERS = [EuropeanCsvParser(s) for s in SPECS] + [GermanPdfParser(), AbnAmroTxtParser()]
 FALLBACK_PARSERS = [Camt053Parser(), Mt940Parser(), GenericTableCsvParser()]
 
 
@@ -660,8 +735,11 @@ def supported_banks() -> list[dict]:
     seen: dict[str, list[str]] = {}
     for s in SPECS:
         seen.setdefault(s.institution, []).append("CSV")
+    unverified = {s.institution for s in SPECS if not s.verified}
     for bank in ("Deutsche Bank", "Commerzbank", "ING"):
         seen[bank].append("PDF")
-    out = [{"bank": b, "formats": sorted(set(f))} for b, f in seen.items()]
+    seen["ABN AMRO"] = ["TXT"]
+    unverified.add("ABN AMRO")
+    out = [{"bank": b, "formats": sorted(set(f)), "verified": b not in unverified} for b, f in seen.items()]
     out.append({"bank": "Any SEPA bank", "formats": ["CAMT.053 XML", "MT940", "CSV (columns found by name)"]})
     return out

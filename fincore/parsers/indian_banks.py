@@ -33,7 +33,10 @@ from fincore.parsers.synthetic import account_label
 _MON = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*"
 _DATE = rf"(?:\d{{1,2}}[/-]\d{{1,2}}[/-]\d{{2,4}}|\d{{1,2}}[- ]{_MON}[- ,]+\d{{2,4}}|{_MON}\s+\d{{1,2}},?\s+\d{{4}})"
 DATE_RE = re.compile(_DATE, re.I)
-_ROW_START = re.compile(rf"^\s*(?:\d{{1,4}}\s+)?({_DATE})\b", re.I)
+# ICICI cards print a side panel of offers ("10%", "Dining-15%") that pdf text puts in front of some rows
+_ROW_START = re.compile(rf"^\s*(?:\S*\d%\s+){{0,3}}(?:\d{{1,4}}\s+)?({_DATE})\b", re.I)
+# ...or any side-panel text: a date followed by an 11-digit transaction serial is a row wherever it starts
+_ROW_SERIAL = re.compile(rf"(?:^|\s)(\d{{2}}/\d{{2}}/\d{{4}})\s+\d{{10,12}}\s")
 # exactly two decimals; optional Cr/Dr suffix; optional leading + (HDFC card credits)
 AMOUNT_RE = re.compile(r"(?<![\w.,/])(\+\s*)?(?:[C₹`]\s*)?(\d{1,3}(?:,\d{2,3})*\.\d{2}|\d+\.\d{2})(\s?(?:Cr|CR|cr|Dr|DR|dr)\b)?(?![\d,])")
 _LONG_DIGITS = re.compile(r"(?<!\S)[A-Za-z]{0,2}\d{9,}(?!\S)")  # standalone ref / cheque numbers
@@ -51,7 +54,7 @@ _NOISE = re.compile(
     re.I,
 )
 # where the transaction table ends (summary/footer)
-_END = re.compile(r"^\s*(statement summary|\*{0,2}\s*end of statement|summary of (your )?account|"
+_END = re.compile(r"^\s*(statement summary|\*{0,6}\s*end of statement|summary of (your )?account|"
                   r"reward points summary|important (messages|information)|total\b)", re.I)
 
 
@@ -108,22 +111,30 @@ def _blocks(text: str) -> list[tuple[date, list[str]]]:
         lines = lines[first_header + 1:]
     blocks: list[tuple[date, list[str]]] = []
     started = False
-    for line in lines:
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
         if not line.strip():
             continue
         if started and _END.match(line):
-            break
-        m = _ROW_START.match(line)
+            # a later page can carry on the table under its own header (ICICI cards): resume there
+            nxt = next((j for j in range(i, len(lines)) if _TABLE_HEADER.search(lines[j].lower())), None)
+            if nxt is None:
+                break
+            i, started = nxt + 1, False
+            continue
+        m = _ROW_START.match(line) or _ROW_SERIAL.search(line)
         if m:
             try:
                 d = parse_date(m.group(1))
             except ParseError:
                 d = None
             if d is not None:
-                blocks.append((d, [line]))
+                blocks.append((d, [line[m.start(1):]]))
                 started = True
                 continue
-        if blocks and not _NOISE.match(line) and not _looks_like_label_row(line):
+        if started and blocks and not _NOISE.match(line) and not _looks_like_label_row(line):
             blocks[-1][1].append(line)
     return [(d, lines) for d, lines in blocks]
 
@@ -246,7 +257,9 @@ def parse_savings(text: str, file_id: str, institution: str, joiner: str = " ") 
     prev = opening
     for d, lines in _blocks(text):
         block = " ".join(lines)
-        amts = [v for v, _ in _amounts(block)]
+        # the dated line's own amount and balance win: wrapped lines can carry "Tax:12.50" or interest notes
+        own = [v for v, _ in _amounts(lines[0])]
+        amts = own if len(own) >= 2 else [v for v, _ in _amounts(block)]
         desc = _description(lines, joiner)
         if len(amts) == 1 and re.search(r"\b(b/f|opening balance|balance brought forward)\b", block, re.I):
             prev = opening = amts[0] if opening is None else opening
@@ -315,6 +328,120 @@ def _summary_amount(text: str, labels: list[str]) -> Decimal | None:
 _CARD_SKIP = re.compile(r"\b(previous balance|opening balance|total dues|minimum amount)\b", re.I)
 
 
+# Summary printed as a row of labels with the values on the next line, in the same order (Axis):
+#   Total Payment Due | Minimum Payment Due | Statement Period | Payment Due Date | Statement Generation Date
+#   71,083.66 Dr      | 3,892.00 Dr         | 12/06/2026 - 10/07/2026 | 30/07/2026 | 10/07/2026
+_CR_WORD = re.compile(r"\bcr\b", re.I)
+_SUMMARY_LABELS = [("total payment due", "total", 1, "amount"), ("total amount due", "total", 1, "amount"),
+                   ("minimum payment due", "min", 1, "amount"), ("minimum amount due", "min", 1, "amount"),
+                   ("statement period", "period", 2, "date"), ("payment due date", "due", 1, "date"),
+                   ("statement generation date", "generated", 1, "date"), ("statement date", "generated", 1, "date")]
+
+
+def _card_summary_rows(stmt: Statement, text: str) -> None:
+    lines = text.splitlines()[:80]
+    for i, line in enumerate(lines[:-1]):
+        low = line.lower()
+        found, taken = [], []
+        for label, key, n, kind in _SUMMARY_LABELS:
+            pos = low.find(label)
+            if pos >= 0 and not any(a <= pos < b for a, b in taken):
+                found.append((pos, key, n, kind))
+                taken.append((pos, pos + len(label)))
+        if len(found) < 3 or not any(k == "total" for _, k, _, _ in found):
+            continue
+        values = lines[i + 1]
+        amounts = [abs(v) for v, _ in _amounts(values)]
+        dates = []
+        for m in DATE_RE.finditer(values):
+            try:
+                dates.append(parse_date(m.group(0)))
+            except ParseError:
+                pass
+        got: dict = {}
+        for _, key, n, kind in sorted(found):
+            pool = amounts if kind == "amount" else dates
+            if len(pool) < n:
+                return
+            got[key] = pool[:n] if n > 1 else pool[0]
+            del pool[:n]
+        if "total" in got:
+            stmt.closing_balance = got["total"]
+        if "min" in got:
+            stmt.min_due = got["min"]
+        if "due" in got:
+            stmt.due_date = got["due"]
+        if "period" in got:
+            stmt.period_start, stmt.period_end = got["period"]
+        return
+    # ICICI: "Previous Balance  Purchases / Charges  Cash Advances  Payments / Credits", the four values on the
+    # next line. A "CR" balance is money the bank owes you: it counts as negative dues.
+    all_lines = text.splitlines()
+    for i, line in enumerate(all_lines[:-1]):
+        low = line.lower()
+        if "previous balance" in low and "payments" in low and "cash advance" in low:
+            vals = next((_amounts(ln) for ln in all_lines[i + 1:i + 3] if len(_amounts(ln)) == 4), None)
+            if vals:
+                head = next(ln for ln in all_lines[i + 1:i + 3] if len(_amounts(ln)) == 4)
+                first = AMOUNT_RE.search(head)
+                credit_balance = bool(first and _CR_WORD.match(head[first.end():].lstrip()))
+                stmt.opening_balance = -abs(vals[0][0]) if credit_balance else abs(vals[0][0])
+                total = stmt.closing_balance
+                for ln in all_lines[:80]:  # "₹2,000.00 CR = + + -" under "Total Amount due"
+                    if ln.rstrip().endswith("-") and "=" in ln and len(_amounts(ln)) == 1:
+                        v, _ = _amounts(ln)[0]
+                        total = -abs(v) if _CR_WORD.search(ln) else abs(v)
+                if total is not None:
+                    stmt.closing_balance = total
+            return
+    # HDFC (2026): "PREVIOUS STATEMENT DUES - PAYMENTS + PURCHASES + CHARGES = TOTAL AMOUNT DUE", values below
+    for i, line in enumerate(lines):
+        low = line.lower()
+        if "previous statement dues" in low and "total amount due" in low:
+            near = lines[i + 1:i + 5]
+            eq = next((ln for ln in near if ln.rstrip().endswith("=") and len(_amounts(ln)) >= 3), None)
+            single = next((ln for ln in near if len(_amounts(ln)) == 1), None)
+            if eq:
+                stmt.opening_balance = abs(_amounts(eq)[0][0])
+            if single:
+                stmt.closing_balance = abs(_amounts(single)[0][0])
+            for j, ln in enumerate(lines):  # "TOTAL CREDIT LIMIT ..." then "₹3,17,000 ₹2,69,276 ₹1,26,800" (no paise)
+                if "total credit limit" in ln.lower():
+                    for nxt in lines[j + 1:j + 5]:
+                        whole = re.findall(r"(?:^|\s)[C₹`]?(\d{1,3}(?:,\d{2,3})+|\d{4,})(?=\s|$)", nxt)
+                        if len(whole) >= 2 and not _amounts(nxt):
+                            stmt.credit_limit = to_decimal(whole[0].replace(",", ""))
+                            break
+                    break
+            for j, ln in enumerate(lines):  # "... MINIMUM DUE DUE DATE" / "₹2,390.00 21 Dec, 2026"
+                lj = ln.lower()
+                if "minimum due" in lj and lj.rstrip().endswith("due date") and j + 1 < len(lines):
+                    vals = _amounts(lines[j + 1])
+                    dm = DATE_RE.search(lines[j + 1])
+                    if vals:
+                        stmt.min_due = abs(vals[0][0])
+                    if dm:
+                        try:
+                            stmt.due_date = parse_date(dm.group(0))
+                        except ParseError:
+                            pass
+                    break
+            if stmt.closing_balance is not None and any("Total amount due not found" in w for w in stmt.warnings):
+                stmt.warnings = [w for w in stmt.warnings if "Total amount due not found" not in w]
+            return
+
+
+def _card_row_lines(lines: list[str]) -> list[str]:
+    """The dated line plus at most two short wrapped lines. A page's last row is followed by footer prose
+    (cheque instructions, fee tables) that must not become part of a merchant name."""
+    out = lines[:1]
+    for ln in lines[1:3]:
+        if len(ln) > 60 or re.search(r"[.:;]\s+[A-Z]|\bstatement\b|\bpage\b", ln, re.I):
+            break
+        out.append(ln)
+    return out
+
+
 def parse_card(text: str, file_id: str, institution: str) -> Statement:
     account_id = account_label(AccountKind.CARD, _account_digits(text, card=True))
     txns: list[Transaction] = []
@@ -322,7 +449,8 @@ def parse_card(text: str, file_id: str, institution: str) -> Statement:
         block = " ".join(lines)
         if _CARD_SKIP.search(block):
             continue
-        amts = _amounts(block)
+        # the dated line's own amount wins: the last row of a page can swallow footer lines full of numbers
+        amts = _amounts(lines[0]) or _amounts(block)
         if not amts:
             continue
         value, credit = amts[-1]
@@ -330,7 +458,7 @@ def parse_card(text: str, file_id: str, institution: str) -> Statement:
         if amount == ZERO:
             continue
         txns.append(Transaction(account_id=account_id, account_kind=AccountKind.CARD, date=d,
-                                description=_description(lines), amount=amount,
+                                description=_description(_card_row_lines(lines)), amount=amount,
                                 direction=Direction.CREDIT if credit else Direction.DEBIT, file_id=file_id))
     if not txns:
         raise ParseError("no transactions found")
@@ -350,6 +478,7 @@ def parse_card(text: str, file_id: str, institution: str) -> Statement:
     stmt.due_date = parse_date(due) if due else None
     stmt.min_due = _summary_amount(text, ["minimum amount due"])
     stmt.credit_limit = _summary_amount(text, ["credit limit (including cash)", "total credit limit", "credit limit"])
+    _card_summary_rows(stmt, text)
     if stmt.closing_balance is None:
         stmt.warnings.append("Total amount due not found on the card statement.")
     return stmt
@@ -358,7 +487,9 @@ def parse_card(text: str, file_id: str, institution: str) -> Statement:
 # ---------- detection + registration ----------
 
 def _is_card(low: str) -> bool:
-    return "credit card" in low and "payment due date" in low and "minimum amount due" in low
+    # HDFC (2026 layout) prints "MINIMUM DUE" / "DUE DATE"; Axis "Minimum Payment Due" / "Payment Due Date"
+    return ("credit card" in low and "due date" in low
+            and any(k in low for k in ("minimum amount due", "minimum payment due", "minimum due")))
 
 
 class _Bank(StatementParser):
@@ -366,7 +497,8 @@ class _Bank(StatementParser):
     institution = ""
 
     def _mentions_bank(self, low: str) -> bool:
-        return self.bank in low
+        # the letterhead decides: an Axis statement full of "UPI/.../HDFC" notes is not an HDFC statement
+        return letterhead_bank(low) == self.bank
 
 
 class HdfcCardParser(_Bank):
@@ -475,5 +607,106 @@ class IciciSavingsParser(HdfcSavingsParser):
         return stmt
 
 
+# ---------- more Indian banks: one table reader, told apart by the letterhead ----------
+# Built from the banks' published statement layouts, not yet from real statements (VERIFIED = False).
+# Every one reads the same date-led rows with a running balance, so a wrong guess shows up as a
+# reconciliation gap, never as silently wrong totals.
+# (format id, label, institution, names as printed in the letterhead, card product name)
+OTHER_BANKS = [
+    ("sbi", "State Bank of India", "SBI", ("state bank of india", "sbi"), "sbi card"),
+    ("axis", "Axis Bank", "Axis Bank", ("axis bank",), "axis bank"),
+    ("kotak", "Kotak Mahindra Bank", "Kotak Mahindra Bank", ("kotak mahindra bank", "kotak"), "kotak"),
+    ("idfc", "IDFC FIRST Bank", "IDFC FIRST Bank", ("idfc first bank", "idfc bank"), "idfc first"),
+    ("yes", "YES BANK", "YES BANK", ("yes bank",), "yes bank"),
+    ("bob", "Bank of Baroda", "Bank of Baroda", ("bank of baroda", "bob financial"), "bobcard"),
+    ("pnb", "Punjab National Bank", "Punjab National Bank", ("punjab national bank",), "pnb"),
+]
+_ALL_BANK_NAMES = [(n, key) for key, _, _, names, _ in OTHER_BANKS for n in names] + \
+    [("hdfc bank", "hdfc"), ("hdfcbank", "hdfc"), ("hdfc", "hdfc"), ("icici bank", "icici"), ("icicibank", "icici"),
+     ("icici", "icici")]
+_TABLE_WORDS = (("balance",), ("withdrawal", "debit", "dr"), ("deposit", "credit", "cr"))
+
+
+def letterhead_bank(text: str) -> str | None:
+    """The bank named first in the header, above the transaction table (rows name other banks in UPI notes)."""
+    lines = text[:6000].splitlines()
+    cut = next((i for i, ln in enumerate(lines) if _TABLE_HEADER.search(ln.lower())), min(len(lines), 25))
+    top = "\n".join(lines[:cut]).lower()
+    hits = [(m.start(), key) for name, key in _ALL_BANK_NAMES
+            for m in [re.search(rf"\b{re.escape(name)}\b", top)] if m]
+    if hits:
+        return min(hits)[1]
+    # ICICI cards print the bank only as a logo up top; the text names it as "ICICI Bank Credit Card" lower down
+    low = text[:6000].lower()
+    hits = [(m.start(), key) for name, key in _ALL_BANK_NAMES
+            for m in [re.search(rf"\b{re.escape(name)}(?: bank)? credit card\b", low)] if m]
+    return min(hits)[1] if hits else None
+
+
+def _has_table(low: str) -> bool:
+    return all(any(re.search(rf"\b{w}(?:s|\b)", low) for w in group) for group in _TABLE_WORDS)
+
+
+class OtherBankSavingsParser(StatementParser):
+    verified = False
+
+    def __init__(self, key: str, label: str, institution: str):
+        self.key, self.institution = key, institution
+        self.format_id, self.label = f"{key}_savings", f"{label} account statement"
+
+    def detect(self, text: str) -> bool:
+        low = text[:6000].lower()
+        return letterhead_bank(text) == self.key and not _is_card(low) and _has_table(low)
+
+    def parse(self, text: str, file_id: str) -> Statement:
+        stmt = parse_savings(text, file_id, self.institution, " ")
+        stmt.warnings.append(f"{self.institution} support is new and not yet tested on a real statement; "
+                             "check the totals badge.")
+        return stmt
+
+
+class OtherBankCardParser(StatementParser):
+    verified = False
+
+    def __init__(self, key: str, label: str, institution: str, product: str):
+        self.key, self.institution, self.product = key, institution, product
+        self.format_id, self.label = f"{key}_card", f"{label} credit card statement"
+
+    def detect(self, text: str) -> bool:
+        low = text[:6000].lower()
+        return _is_card(low) and (letterhead_bank(text) == self.key or self.product in low[:2500])
+
+    def parse(self, text: str, file_id: str) -> Statement:
+        stmt = parse_card(text, file_id, self.institution)
+        stmt.warnings.append(f"{self.institution} card support is new and not yet tested on a real statement.")
+        return stmt
+
+
+class IndianBankSavingsParser(StatementParser):
+    """Any other Indian bank: date-led rows with a running balance, under an Indian header (IFSC / INR / ₹)."""
+    format_id, label, verified = "indian_bank_savings", "Indian bank account statement (generic)", False
+
+    def detect(self, text: str) -> bool:
+        low = text[:6000].lower()
+        # a quiet month can have a single row: then the opening/closing balance summary must be there
+        rows = len(_blocks(text))
+        return (bool(re.search(r"\bifsc\b|\binr\b|₹|\bneft\b|\bupi\b", low)) and not _is_card(low)
+                and _has_table(low) and (rows >= 2 or (rows == 1 and "opening balance" in low
+                                                       and "closing balance" in low)))
+
+    def parse(self, text: str, file_id: str) -> Statement:
+        stmt = parse_savings(text, file_id, "Bank (India)", " ")
+        stmt.warnings.append("Bank not recognised: read with the generic Indian statement reader.")
+        return stmt
+
+
+def register_generic() -> None:
+    """After every named bank (Indian and European), before the CSV/CAMT/MT940 fallbacks."""
+    register(IndianBankSavingsParser())
+
+
 for _p in (HdfcCardParser(), IciciCardParser(), HdfcSavingsParser(), IciciSavingsParser()):
     register(_p)
+for _key, _label, _inst, _names, _product in OTHER_BANKS:
+    register(OtherBankCardParser(_key, _label, _inst, _product))
+    register(OtherBankSavingsParser(_key, _label, _inst))
