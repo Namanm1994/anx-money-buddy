@@ -252,11 +252,19 @@ def parse_savings(text: str, file_id: str, institution: str, joiner: str = " ") 
             prev = opening = amts[0] if opening is None else opening
             continue
         if len(amts) < 2:
-            stmt_warnings.append(f"Skipped a row on {d.isoformat()} with no amount/balance: {desc[:40]}")
+            stmt_warnings.append(f"Skipped a row on {d.isoformat()} with no amount/balance.")
             continue
-        amount, balance = abs(amts[-2]), amts[-1]
-        if amount == ZERO:
+        balance = amts[-1]
+        # withdrawal/deposit columns; some layouts print 0.00 in the empty one
+        candidates = [abs(a) for a in amts[:-1] if a != ZERO]
+        if not candidates:
             continue
+        amount = candidates[-1]
+        if prev is not None:
+            moved = abs(balance - prev)
+            match = next((c for c in reversed(candidates) if c == moved), None)
+            if match is not None:
+                amount = match
         if prev is not None and abs(balance - prev) == amount:
             direction = Direction.CREDIT if balance > prev else Direction.DEBIT
         else:
@@ -277,7 +285,24 @@ def parse_savings(text: str, file_id: str, institution: str, joiner: str = " ") 
                      period_start=start, period_end=end, opening_balance=opening, closing_balance=closing,
                      transactions=txns)
     stmt.warnings.extend(stmt_warnings[:5])
+    _check_summary_totals(stmt, text)
     return stmt
+
+
+def _check_summary_totals(stmt: Statement, text: str) -> None:
+    """Compare row totals with the printed statement summary (HDFC: Debits / Credits; ICICI: TOTAL row)."""
+    dr = sum((t.amount for t in stmt.transactions if t.direction == Direction.DEBIT), ZERO)
+    cr = sum((t.amount for t in stmt.transactions if t.direction == Direction.CREDIT), ZERO)
+    printed_dr = _summary_amount(text, ["debits"])
+    printed_cr = _summary_amount(text, ["credits"])
+    if printed_dr is None and printed_cr is None:
+        m = re.search(r"^\s*total\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s*$", text, re.I | re.M)
+        if m:  # ICICI: TOTAL <deposits> <withdrawals>
+            printed_cr, printed_dr = to_decimal(m.group(1)), to_decimal(m.group(2))
+    for label, got, printed in (("debits", dr, printed_dr), ("credits", cr, printed_cr)):
+        if printed is not None and got != printed:
+            stmt.warnings.append(f"Row {label} add up to {got} but the statement summary says {printed}; "
+                                 "a row may be missing or misread.")
 
 
 def _summary_amount(text: str, labels: list[str]) -> Decimal | None:

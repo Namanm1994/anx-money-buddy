@@ -11,7 +11,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DEPLOY_MODE=hosted PORT=8000
 WORKDIR /app
 COPY pyproject.toml ./
 COPY fincore/ fincore/
-RUN pip install --no-cache-dir .
+# libgl1/libglib2.0-0: OpenCV runtime libs needed by the local OCR fallback (extra "ocr")
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
+ && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir ".[ocr]"
 COPY --from=web /web/dist web/dist
 RUN useradd -m app && mkdir -p data && chown app data
 USER app

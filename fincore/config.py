@@ -67,6 +67,12 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = 15
 
+    # OCR fallback for scanned pages (fincore/ocr.py). Images never leave this machine:
+    # rapidocr runs in the sandbox; ollama must be a loopback URL (a local vision model).
+    ocr_mode: Literal["auto", "rapidocr", "ollama", "off"] = "auto"
+    ocr_vlm_url: str = "http://127.0.0.1:11434"
+    ocr_vlm_model: str = "qwen3-vl:2b"
+
     # Remote MCP over HTTP (R-A3 parked): on locally (127.0.0.1 only), off on hosted unless set explicitly.
     mcp_http: bool | None = None
 

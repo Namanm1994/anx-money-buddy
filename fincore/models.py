@@ -96,6 +96,7 @@ class Statement:
     due_date: date | None = None
     min_due: Decimal | None = None
     credit_limit: Decimal | None = None
+    currency: str = "INR"  # ISO 4217; European bank parsers set EUR (or the export's currency)
 
     @property
     def period_label(self) -> str:

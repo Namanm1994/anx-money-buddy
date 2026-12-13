@@ -5,13 +5,17 @@ names = ["Your Full Name"]
 dob = "1990-01-31"
 pan = "ABCDE1234F"
 card_last4 = ["1234"]
+customer_ids = []  # HDFC savings statements use the customer ID as the password
 phones = []
 emails = []
 
 [passwords]
 # per-institution templates; variables: first4_upper, first4_lower, name_upper, dob_ddmm, dob_ddmmyy,
-# dob_ddmmyyyy, dob_yyyy, pan, pan_lower, card_last4
+# dob_ddmmyyyy, dob_yyyy, pan, pan_lower, card_last4, customer_id
 "Demo Bank" = ["{first4_upper}{dob_ddmm}"]
+# Usual Indian e-statement passwords (check the email the bank sent with the PDF):
+"ICICI Bank" = ["{first4_lower}{dob_ddmm}"]
+"HDFC Bank" = ["{customer_id}", "{first4_upper}{dob_ddmm}"]
 default = ["{dob_ddmmyyyy}"]
 
 [gmail]

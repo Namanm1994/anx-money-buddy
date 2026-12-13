@@ -21,6 +21,7 @@ TOKEN_RE = re.compile(r"\[(?:[A-Z]+)(?:_\d+)?\]")
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("EMAIL", re.compile(r"\b[\w.+-]+@[\w-]+\.[A-Za-z][\w.]*\b")),
     ("UPI", re.compile(r"\b[\w.\-]{2,}@[A-Za-z]{2,}\b")),
+    ("IBAN", re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")),
     ("PAN", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")),
     ("IFSC", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b")),
     ("AADHAAR", re.compile(r"\b\d{4}[ -]\d{4}[ -]\d{4}\b")),
@@ -34,6 +35,10 @@ _NON_PERSON_WORDS = {
     "LTD", "LIMITED", "PVT", "BANK", "SALARY", "PAYMENT", "TRANSFER", "INTEREST", "REFUND",
     "CHARGES", "SERVICES", "TECHNOLOGIES", "INDIA", "CREDIT", "DEBIT", "CARD", "BILL", "NEFT",
     "IMPS", "RTGS", "SELF", "ACCOUNT", "CORP", "INC", "LLP", "DEPOSIT", "SHARE", "TOP", "FEE",
+    # European legal forms and booking words (SEPA counterparties)
+    "SEPA", "GMBH", "AG", "KG", "SE", "SA", "SAS", "SARL", "SL", "SPA", "SRL", "BV", "NV", "PLC", "EV",
+    "MARKT", "LASTSCHRIFT", "GUTSCHRIFT", "UEBERWEISUNG", "DAUERAUFTRAG", "ENTGELT", "ZINSEN", "VIREMENT",
+    "PRELEVEMENT", "RECIBO", "TRANSFERENCIA", "OVERBOEKING", "INCASSO",
 }
 
 
@@ -109,7 +114,7 @@ class Redactor:
         return "/".join(["UPI", "[REF]" if upi["ref"] else "", payee_out, vpa_out] + ([note] if note else []))
 
     def _redact_bank_transfer(self, text: str) -> str:
-        if not re.match(r"^(NEFT|IMPS|RTGS)", text.strip(), re.I):
+        if not re.match(r"^(NEFT|IMPS|RTGS|SEPA)", text.strip(), re.I):
             return text
         parts = re.split(r"([-/])", text)
         return "".join(self.map.token("PERSON", p) if _looks_like_person(p) else p for p in parts)

@@ -55,7 +55,8 @@ def reconcile(stmt: Statement) -> None:
 
 
 def redactor_for(store: Store, profile: Profile) -> Redactor:
-    extra = {"PAN": [profile.pan] if profile.pan else [], "PHONE": profile.phones, "EMAIL": profile.emails}
+    extra = {"PAN": [profile.pan] if profile.pan else [], "PHONE": profile.phones, "EMAIL": profile.emails,
+             "ACCT": profile.customer_ids}
     return Redactor(store.token_map, own_names=profile.names, extra_values=extra)
 
 
@@ -74,6 +75,9 @@ def ingest_statement(store: Store, stmt: Statement, profile: Profile) -> IngestR
         if not t.id:  # parsers assign ids; never let empty ids collapse rows
             t.assign_id(i)
     reconcile(stmt)
+    if stmt.currency != "INR":
+        stmt.warnings.append(f"Amounts are in {stmt.currency}. Totals do not convert currencies yet and the "
+                             "dashboard shows them with the rupee sign.")
     categorize_all(stmt.transactions)  # on RAW descriptions (F8)
     redactor = redactor_for(store, profile)
     filtered = 0

@@ -20,7 +20,8 @@ def statement_to_dict(st: Statement) -> dict:
         "period_start": st.period_start.isoformat(), "period_end": st.period_end.isoformat(),
         "opening_balance": None if st.opening_balance is None else str(st.opening_balance),
         "closing_balance": None if st.closing_balance is None else str(st.closing_balance),
-        "format_id": st.format_id,
+        "format_id": st.format_id, "currency": st.currency,
+        "warnings": [str(w)[:200] for w in st.warnings[:10]],
         "due_date": st.due_date.isoformat() if st.due_date else None,
         "min_due": None if st.min_due is None else str(st.min_due),
         "credit_limit": None if st.credit_limit is None else str(st.credit_limit),
@@ -39,6 +40,13 @@ def _dec(v, field: str, allow_none: bool = False) -> Decimal | None:
         raise SandboxOutputError(f"bad {field}") from exc
 
 
+def _currency(v) -> str:
+    code = str(v or "INR").upper()
+    if len(code) != 3 or not code.isalpha():
+        raise SandboxOutputError("bad currency")
+    return code
+
+
 def statement_from_dict(d: dict, file_id: str) -> Statement:
     try:
         kind = AccountKind(d["account_kind"])
@@ -52,7 +60,12 @@ def statement_from_dict(d: dict, file_id: str) -> Statement:
             due_date=date.fromisoformat(d["due_date"]) if d.get("due_date") else None,
             min_due=_dec(d.get("min_due"), "min_due", True),
             credit_limit=_dec(d.get("credit_limit"), "credit_limit", True),
+            currency=_currency(d.get("currency")),
         )
+        warnings = d.get("warnings") or []
+        if not isinstance(warnings, list):
+            raise SandboxOutputError("bad warnings")
+        st.warnings = [str(w)[:200] for w in warnings[:10]]
         for v in (st.min_due, st.credit_limit):
             if v is not None and v < 0:
                 raise SandboxOutputError("negative card field")

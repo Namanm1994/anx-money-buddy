@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ["fincore/__init__.py", "fincore/models.py", "fincore/money.py", "fincore/extract.py",
-         "fincore/serialize.py", "fincore/sandbox_worker.py"]
-REQUIREMENTS = "pdfplumber>=0.11\npypdf>=4.0\n"
+         "fincore/serialize.py", "fincore/sandbox_worker.py", "fincore/ocr.py"]
+REQUIREMENTS = "pdfplumber>=0.11\npypdf[crypto]>=4.0\nrapidocr-onnxruntime>=1.2\n"
 
 if __name__ == "__main__":
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "dist/sandbox_bundle.zip")
