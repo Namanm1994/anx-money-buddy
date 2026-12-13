@@ -1,28 +1,20 @@
 import { ArrowRight, Box, EyeOff, FileLock2, ShieldCheck, Sparkles } from 'lucide-react'
 import type { Meta } from '@/lib/api'
 
-/** Landing-page explainer: what happens to a statement before any AI sees it. */
+/** Landing-page explainer, written for the hosted app: what happens to a statement before any AI sees it.
+ *  Step 2 names where parsing really runs (features.sandbox), so the copy stays true when the mode changes. */
 export function PrivacySteps({ meta }: { meta: Meta }) {
-  const hosted = meta.mode === 'hosted'
-  const sandboxed = meta.features.sandbox !== 'off'
+  const sandbox = meta.features.sandbox
+  const parse = sandbox === 'remote'
+    ? { t: 'Parsed in a Sandcovery sandbox', d: 'A fresh, isolated sandbox reads the PDF and returns only the transaction rows, then it is destroyed. No AI or vision model ever sees your PDF.' }
+    : sandbox === 'local-subprocess'
+      ? { t: 'Parsed in an isolated process', d: 'A locked-down parser process on our server, with no network access and no keys, reads the PDF and returns only the transaction rows. No AI or vision model ever sees your PDF.' }
+      : { t: 'Parsed by plain code', d: 'Our own parser code reads the transaction table. No AI or vision model ever sees your PDF.' }
   const steps = [
-    {
-      icon: FileLock2, t: hosted ? 'Opened in memory' : 'Opened on your computer',
-      d: 'PDF passwords are tried locally and never leave. Files are deleted right after reading.',
-    },
-    {
-      icon: Box, t: sandboxed ? 'Read in a locked sandbox' : 'Read by our own code',
-      d: sandboxed ? 'Parsing runs in an isolated box with no internet. No AI or vision model ever sees your PDF.'
-        : 'Plain code reads the table. No AI or vision model ever sees your PDF.',
-    },
-    {
-      icon: EyeOff, t: 'Personal details removed',
-      d: 'Names, account and card numbers, UPI IDs, PAN, phone and email become tokens before anything is stored.',
-    },
-    {
-      icon: Sparkles, t: 'AI sees only safe text',
-      d: 'Every message to the AI is checked for leftover personal data and blocked if any is found. Code does the math.',
-    },
+    { icon: FileLock2, t: 'Uploaded to our server', d: 'Your PDF is only used for reading. The file itself is deleted right after parsing and never stored.' },
+    { icon: Box, ...parse },
+    { icon: EyeOff, t: 'Personal details removed', d: 'Names, account and card numbers, UPI IDs, PAN, phone and email become tokens before anything is saved.' },
+    { icon: Sparkles, t: 'AI sees only safe text', d: 'Every message to the AI is checked for leftover personal data and blocked if any is found. Code does the math.' },
   ]
 
   return (

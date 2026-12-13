@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { FileUp, Mail, Sparkles, Calculator, Bot, MessageCircleQuestion, X } from 'lucide-react'
+import { FileUp, Mail, Sparkles, Calculator, Bot, TimerReset, MessageCircleQuestion, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { api, type IngestResult, type Meta } from '@/lib/api'
@@ -75,7 +75,9 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
       <div className="mt-6 grid gap-3 sm:grid-cols-2">
         {[
           { icon: Calculator, t: 'Exact numbers', d: 'Code does every calculation. The AI can only point at figures, so it cannot misquote them.' },
-          { icon: Bot, t: 'Works with your AI', d: 'The same read-only tools are available over MCP for Claude Desktop and other clients.' },
+          hosted
+            ? { icon: TimerReset, t: 'Nothing kept', d: 'Your data lives in memory for this browser session only. Press Delete data at any time, and it is wiped automatically after 2 hours idle.' }
+            : { icon: Bot, t: 'Works with your AI', d: 'The same read-only tools are available over MCP for Claude Desktop and other clients.' },
         ].map(({ icon: Icon, t, d }) => (
           <Card key={t}><CardContent className="pt-4"><Icon className="size-5 text-primary" /><div className="mt-2 text-sm font-semibold">{t}</div><p className="mt-1 text-xs text-muted-foreground">{d}</p></CardContent></Card>
         ))}

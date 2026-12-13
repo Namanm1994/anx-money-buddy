@@ -72,8 +72,10 @@ def ingest_pdf(store: Store, filename: str, data: bytes, profile: Profile, sandb
     except GateRejected as exc:
         return IngestResult(file_id=file_id, status="error", error=str(exc))
     except PasswordRequired:
-        return IngestResult(file_id=file_id, status="error",
-                            error="Encrypted PDF: none of the password patterns in your local profile opened it.")
+        msg = ("This PDF is password-protected. Upload an unlocked copy (download it again without a password, "
+               "or print it to PDF)." if settings.is_hosted else
+               "Encrypted PDF: none of the password patterns in your local profile opened it.")
+        return IngestResult(file_id=file_id, status="error", error=msg)
     except SandboxUnavailable as exc:
         return IngestResult(file_id=file_id, status="error", error=str(exc))
     except SandboxParseFailed as exc:
