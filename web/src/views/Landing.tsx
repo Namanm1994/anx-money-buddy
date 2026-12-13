@@ -7,6 +7,8 @@ import { IngestResults } from './Statements'
 import { GmailConnect } from './GmailConnect'
 import { AskBox } from './Chat'
 
+const GMAIL_HOSTED_NOTE = 'Gmail connect is not provided for hosted version; Gmail Connect only provided for the local version'
+
 export function Landing({ meta, onLoaded, queued, onQueue }: {
   meta: Meta; onLoaded: () => void; queued: string | null; onQueue: (q: string | null) => void
 }) {
@@ -28,7 +30,7 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
 
   const sample = <Button size="lg" variant={hosted ? 'default' : 'outline'} disabled={!!busy} onClick={() => run('sample', api.sample)}><Sparkles className="size-4" /> Try with sample data</Button>
   const upload = <Button size="lg" variant={hosted ? 'outline' : 'default'} disabled={!!busy} onClick={() => fileRef.current?.click()}><FileUp className="size-4" /> Upload statements</Button>
-  const mail = <Button size="lg" variant="outline" disabled={!meta.features.gmail || !!busy} onClick={() => setGmail(true)} title={meta.features.gmail ? '' : 'Available when running locally'}><Mail className="size-4" /> Connect Gmail</Button>
+  const mail = <Button size="lg" variant="outline" disabled={!meta.features.gmail || !!busy} onClick={() => setGmail(true)} title={meta.features.gmail ? '' : GMAIL_HOSTED_NOTE}><Mail className="size-4" /> Connect Gmail</Button>
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-16">
@@ -42,6 +44,7 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
         <input ref={fileRef} type="file" multiple accept=".pdf,.csv,.txt" className="hidden"
           onChange={(e) => e.target.files?.length && run('upload', () => api.upload(e.target.files!))} />
       </div>
+      {!meta.features.gmail && <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><Mail className="size-3.5 shrink-0" />{GMAIL_HOSTED_NOTE}</p>}
       <div className="mt-6">
         <label className="mb-1.5 block text-sm text-muted-foreground">Optional: ask a question now. We'll answer it as soon as your statements are loaded.</label>
         {queued
@@ -53,7 +56,6 @@ export function Landing({ meta, onLoaded, queued, onQueue }: {
             </div>
           : <AskBox onAsk={onQueue} placeholder="e.g. Where am I leaking money?" />}
       </div>
-      {!meta.features.gmail && <p className="mt-2 text-xs text-muted-foreground">Connect Gmail is available when running locally.</p>}
       <p className="mt-3 text-xs text-muted-foreground">{meta.upload_notice}</p>
       {busy && <p className="mt-4 text-sm text-muted-foreground">Working…</p>}
       {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
