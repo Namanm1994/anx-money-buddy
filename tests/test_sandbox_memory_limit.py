@@ -1,5 +1,7 @@
 """The parser's memory cap must never crash the parser (macOS refuses RLIMIT_AS)."""
-import resource
+import pytest
+
+resource = pytest.importorskip("resource")  # Unix only: Windows has no resource module
 
 from fincore import sandbox_worker
 
